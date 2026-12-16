@@ -70,7 +70,9 @@ If `trader-india/config.json` does not exist, copy `config.example.json` into
 - **max_position_pct**, **max_order_inr**, **min_order_inr**: the biggest position (75% of capital),
   the biggest order (₹80,000; for MCX this caps the estimated margin) and the smallest (₹500).
 - Day limits india-risk enforces: **max_daily_loss_inr** (₹1,500), **max_trades_per_day** (3),
-  **min_reward_risk** (1.0), **require_stop** (true).
+  **min_reward_risk** (1.0), **require_stop** (true). **more_trades_only_after_profit** (false):
+  past the trade count, another trade only on the day's profit, risking at most
+  **risk_share_of_profit_pct** (50) of it. Closing sells record the day's result, net of charges.
 - **nse**: `no_entries_before` 09:30, `no_entries_after` 14:45, `flat_by` 15:10 (IST).
   **mcx**: entries from 15 minutes after the open to 60 minutes before the close, flat 30 minutes
   before the close, `rollover_days` 3, `margin_pct_estimate` 15.

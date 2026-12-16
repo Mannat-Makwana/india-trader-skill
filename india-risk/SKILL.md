@@ -82,7 +82,7 @@ Orders are checked in file order, as if each passed order had filled.
 | loss | (entries) qty x risk x lot value + estimated charges over `max_loss_per_trade_inr` |
 | reward:risk | (entries) under `min_reward_risk` |
 | daily loss | (entries) the max losses of today's entries plus this one over `max_daily_loss_inr` |
-| trades | (entries) `max_trades_per_day` entries already placed today |
+| trades | (entries) `max_trades_per_day` entries already placed today. With `more_trades_only_after_profit`: another entry only once every trade is closed, the day is in profit net of charges, and it risks at most `risk_share_of_profit_pct` (50) of that profit, so the day stays positive (it then skips the daily loss check) |
 | window | (entries) outside the segment's entry window (NSE 09:30 to 14:45; MCX 15 minutes after the open to 60 before the close), or the market is closed today |
 | duplicate | (entries) the same symbol and side twice in one batch, or already placed today |
 | daily limit | (entries) `max_orders_per_day` orders already placed today |

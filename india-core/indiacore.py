@@ -379,6 +379,8 @@ DEFAULT_CONFIG = {
     "max_loss_per_trade_inr": 500,
     "max_daily_loss_inr": 1500,
     "max_trades_per_day": 3,
+    "more_trades_only_after_profit": False,
+    "risk_share_of_profit_pct": 50,
     "max_orders_per_day": 10,
     "min_reward_risk": 1.0,
     "require_stop": True,

@@ -339,3 +339,62 @@ class YahooDailyLastClose(unittest.TestCase):
         t, c = [], []
         scan.last_close_from_meta(t, c, {"regularMarketPrice": 5.0, "regularMarketTime": day(16, 10, 0)}, "5m")
         self.assertEqual(c, [])
+
+
+def _load_tool(folder, name):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(name, os.path.join(helpers.ROOT, folder, name + ".py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class OneTradeThenOnlyOnProfit(unittest.TestCase):
+    """max_trades_per_day 1 + more_trades_only_after_profit: a second trade
+    only after the first closed in profit, risking part of that profit."""
+
+    def setUp(self):
+        helpers.fresh_workdir()
+        self.ticket = _load_tool("india-broker", "ticket")
+        self.check = _load_tool("india-risk", "check")
+        self.cfg = dict(m.DEFAULT_CONFIG, max_trades_per_day=1, more_trades_only_after_profit=True,
+                        risk_share_of_profit_pct=50, capital_inr=11000)
+        self.now = dt.datetime(2026, 12, 17, 10, 30, tzinfo=m.IST)
+        self.day = "2026-12-17"
+
+    def trade(self, buy, sell, qty=10):
+        pf = {"cash": 11000.0, "positions": {}}
+        pf = self.ticket.apply_fill(pf, "SWIGGY", "NSE", "buy", qty, buy, 1, self.cfg, self.day)
+        return self.ticket.apply_fill(pf, "SWIGGY", "NSE", "sell", qty, sell, 1, self.cfg, self.day)
+
+    def test_day_result_is_net_of_charges(self):
+        pf = self.trade(220.0, 230.0)
+        r = pf["realized"][self.day]
+        self.assertEqual(r["gross"], 100.0)
+        self.assertTrue(0 < r["charges"] < 5, r)
+        self.assertEqual(r["net"], round(100.0 - r["charges"], 2))
+        self.assertEqual(r["closed"], 1)
+
+    def test_after_a_loss_no_more_today(self):
+        pf = self.trade(220.0, 215.0)
+        ok, msg = self.check.after_profit(self.cfg, pf, self.now, {}, 20.0)
+        self.assertFalse(ok)
+        self.assertIn("no more trades today", msg)
+
+    def test_after_a_win_only_part_of_the_profit(self):
+        pf = self.trade(220.0, 230.0)          # about ₹97 net
+        net = pf["realized"][self.day]["net"]
+        ok, msg = self.check.after_profit(self.cfg, pf, self.now, {}, net * 0.4)
+        self.assertTrue(ok, msg)
+        self.assertIn("stays positive", msg)
+        ok, msg = self.check.after_profit(self.cfg, pf, self.now, {}, net * 0.6)
+        self.assertFalse(ok)
+        self.assertIn("over 50%", msg)
+        ok, msg = self.check.after_profit(self.cfg, pf, self.now, {"BHEL": 5}, 1.0)
+        self.assertFalse(ok)
+        self.assertIn("still open", msg)
+
+    def test_off_by_default(self):
+        pf = self.trade(220.0, 230.0)
+        ok, msg = self.check.after_profit(m.DEFAULT_CONFIG, pf, self.now, {}, 1.0)
+        self.assertEqual((ok, msg), (False, None))

@@ -64,6 +64,28 @@ def fresh_price(sym, now):
     return float(rec["price"]), None
 
 
+def after_profit(cfg, pf, now, held, risk):
+    """more_trades_only_after_profit: past max_trades_per_day, another entry
+    only when every trade is closed, the day is in profit (net of charges),
+    and this one risks at most risk_share_of_profit_pct of that profit, so
+    the day stays positive whatever happens. -> (allowed, message)"""
+    if not cfg.get("more_trades_only_after_profit"):
+        return False, None
+    net = float(((pf.get("realized") or {}).get(now.date().isoformat()) or {}).get("net") or 0)
+    share = float(cfg.get("risk_share_of_profit_pct") or 50)
+    if any(q > 0 for q in held.values()):
+        return False, "trades: a trade is still open; another is allowed only once it has closed in profit"
+    if net <= 0:
+        return False, "trades: today's result so far is %s: no more trades today (more trades only after a profit)" % m.inr(net)
+    if risk is None:
+        return False, "trades: an extra trade needs a stop, so its risk is known"
+    allow = net * share / 100.0
+    if risk > allow + 1e-6:
+        return False, "trades: this risks %s, over %g%% of today's %s profit (%s)" % (m.inr(risk), share, m.inr(net), m.inr(allow))
+    return True, "extra trade on today's profit: it risks %s of the %s made today (limit %g%%: %s), so the day stays positive" % (
+        m.inr(risk), m.inr(net), share, m.inr(allow))
+
+
 def check_orders(orders, cfg, now, pf, log):
     """-> list of verdict dicts, in file order, as if each passed order filled."""
     placed_entries = [e for e in log if e.get("type") in ("placed", "paper") and e.get("kind") == "entry"]
@@ -79,6 +101,7 @@ def check_orders(orders, cfg, now, pf, log):
     seen = set()
     out = []
     for i, o in enumerate(orders, 1):
+        daily_msg = None
         blocks, warns = [], []
         sym = str(o.get("symbol") or "").upper()
         seg = o.get("segment")
@@ -224,10 +247,17 @@ def check_orders(orders, cfg, now, pf, log):
                         if rr < float(cfg.get("min_reward_risk") or 0) - 1e-9:
                             soft.append("reward:risk: %.2f is under your minimum %s" % (rr, cfg.get("min_reward_risk")))
                     if day_loss + total > float(cfg["max_daily_loss_inr"]) + 1e-6:
-                        soft.append("daily loss: %s already at risk today + %s = %s, over your %s daily limit" % (
+                        daily_msg = ("daily loss: %s already at risk today + %s = %s, over your %s daily limit" % (
                             m.inr(day_loss), m.inr(total), m.inr(day_loss + total), m.inr(cfg["max_daily_loss_inr"], 0)))
             if trades >= int(cfg["max_trades_per_day"]):
-                soft.append("trades: %d of %d trades already placed today" % (trades, cfg["max_trades_per_day"]))
+                ok, msg = after_profit(cfg, pf, now, held, info.get("max_loss_total"))
+                if ok:
+                    warns.append(msg)
+                    daily_msg = None  # paid for by today's profit
+                else:
+                    soft.append(msg or "trades: %d of %d trades already placed today" % (trades, cfg["max_trades_per_day"]))
+            if daily_msg:
+                soft.append(daily_msg)
             # window
             if seg in ("NSE", "MCX", "NFO"):
                 s, rules = m.seg_rules(cfg, seg, now.date())

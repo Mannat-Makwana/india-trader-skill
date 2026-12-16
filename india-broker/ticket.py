@@ -176,7 +176,33 @@ def portfolio(cfg):
     return pf
 
 
-def apply_fill(pf, sym, seg, side, qty, price, pv, cfg):
+def book_result(pf, seg, pos, qty, price, mult, cfg, day):
+    """A sell that closes shares bought earlier: the profit or loss, net of
+    estimated charges, added to the day's result (pf["realized"][day])."""
+    q = min(qty, pos["qty"])
+    if not day or q <= 0:
+        return
+    buy_v, sell_v = pos["avg"] * q * mult, price * q * mult
+    ch = m.charges(seg, buy_v, sell_v, cfg)["total"]
+    days = pf.setdefault("realized", {})
+    r = days.setdefault(day, {"gross": 0.0, "charges": 0.0, "net": 0.0, "closed": 0})
+    r["gross"] = round(r["gross"] + sell_v - buy_v, 2)
+    r["charges"] = round(r["charges"] + ch, 2)
+    r["net"] = round(r["gross"] - r["charges"], 2)
+    r["closed"] += 1
+    for old in sorted(days)[:-30]:
+        days.pop(old)
+
+
+def day_line(pf, day):
+    r = (pf.get("realized") or {}).get(day)
+    if not r:
+        return ""
+    return "Today so far: %s net (%s before about %s of charges), %d closed." % (
+        m.inr(r["net"]), m.inr(r["gross"]), m.inr(r["charges"]), r["closed"])
+
+
+def apply_fill(pf, sym, seg, side, qty, price, pv, cfg, day=None):
     pos = pf["positions"].get(sym) or {"qty": 0, "avg": 0.0, "segment": seg, "point_value": pv, "margin": 0.0}
     mp = float((cfg.get("mcx") or {}).get("margin_pct_estimate", 15)) / 100.0
     if side == "buy":
@@ -190,6 +216,7 @@ def apply_fill(pf, sym, seg, side, qty, price, pv, cfg):
             pf["cash"] -= mg
         pos["qty"] = newq
     else:
+        book_result(pf, seg, pos, qty, price, pv if seg in ("NFO", "MCX") else 1, cfg, day)
         if seg in ("NSE", "NFO"):
             pf["cash"] += qty * price * (pv if seg == "NFO" else 1)
         else:
@@ -269,7 +296,8 @@ def cmd_paper(a, cfg, now):
     plan = o.get("plan") or {}
     price = a.price if a.price is not None else (o.get("limit_price") or plan.get("entry"))
     pv = float(plan.get("point_value") or 1)
-    pf = apply_fill(portfolio(cfg), o["symbol"], o["segment"], o["side"], o["qty"], float(price), pv, cfg)
+    pf = apply_fill(portfolio(cfg), o["symbol"], o["segment"], o["side"], o["qty"], float(price), pv, cfg,
+                    now.date().isoformat())
     pf["updated"] = now.strftime("%Y-%m-%d %H:%M")
     m.write_json(m.path("portfolio.json"), pf)
     kind = (v or {}).get("kind", "entry" if o["side"] == "buy" else "exit")
@@ -281,6 +309,8 @@ def cmd_paper(a, cfg, now):
           % (o["side"], o["qty"], o["tradingsymbol"], m.px(price, plan.get("tick") or 0.05), m.inr(pf["cash"]),
              m.px(o["stop"], plan.get("tick") or 0.05) if o.get("stop") else "none",
              m.px(o["target"], plan.get("tick") or 0.05) if o.get("target") else "none"))
+    if o["side"] == "sell" and day_line(pf, now.date().isoformat()):
+        print(day_line(pf, now.date().isoformat()))
     return 0
 
 
@@ -306,7 +336,9 @@ def cmd_result(a, cfg, now):
                 raise m.TraderError("%d shares is not a whole number of %s-share lots: check the fill in Kite" % (fq, lot))
             fq //= lot
         pf = apply_fill(portfolio(cfg), o["symbol"], o["segment"], ev["side"], fq, float(a.filled_price),
-                        float(plan.get("point_value") or 1), cfg)
+                        float(plan.get("point_value") or 1), cfg, now.date().isoformat())
+        if ev["side"] == "sell" and day_line(pf, now.date().isoformat()):
+            print(day_line(pf, now.date().isoformat()))
         pf["updated"] = now.strftime("%Y-%m-%d %H:%M")
         m.write_json(m.path("portfolio.json"), pf)
     log_event(ev, now)
@@ -325,12 +357,14 @@ def cmd_fill(a, cfg, now):
     pv = float(pos.get("point_value", 1)) if pos else 1.0
     if a.side == "sell" and (not pos or pos["qty"] < a.qty):
         raise m.TraderError("you hold %d %s; a sell of %d would go short" % (pos["qty"] if pos else 0, sym, a.qty))
-    pf = apply_fill(pf, sym, pos["segment"] if pos else seg, a.side, a.qty, a.price, pv, cfg)
+    pf = apply_fill(pf, sym, pos["segment"] if pos else seg, a.side, a.qty, a.price, pv, cfg, now.date().isoformat())
     pf["updated"] = now.strftime("%Y-%m-%d %H:%M")
     m.write_json(m.path("portfolio.json"), pf)
     log_event({"type": "fill", "symbol": sym, "side": a.side, "qty": a.qty, "price": a.price, "kind": "exit" if a.side == "sell" else "entry",
                "note": a.note}, now)
     print("Recorded fill: %s %d %s at %s. Cash now %s." % (a.side, a.qty, sym, a.price, m.inr(pf["cash"])))
+    if a.side == "sell" and day_line(pf, now.date().isoformat()):
+        print(day_line(pf, now.date().isoformat()))
     return 0
 
 
