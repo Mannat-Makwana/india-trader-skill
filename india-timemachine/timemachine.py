@@ -16,6 +16,12 @@ of day it draws a past bar from the same time (plus or minus 2 bars) and
 scales it to the current price. Stop first, then target, on every bar; a bar
 that touches both counts as the stop. Then it re-runs the plan's own rule on
 every one of those real sessions. A simulation, not a prediction.
+
+Options: the replays move the UNDERLYING (the stock or index that
+triggered) and reprice the option with Black-Scholes at every bar, at the
+entry's implied volatility, with the time left to expiry shrinking bar by
+bar: the premium stop and target become underlying levels that drift with
+time decay. Volatility is held fixed, which real premiums do not do.
 """
 
 import argparse
@@ -26,7 +32,8 @@ import os
 import random
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "india-core"))
+_HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [os.path.join(_HERE, "india-core"), os.path.join(_HERE, "..", "india-core")]  # bundled copy first (claude.ai)
 import indiacore as m  # noqa: E402
 
 STEP = 5
@@ -94,12 +101,21 @@ def percentile(sorted_vals, q):
     return sorted_vals[f] + (sorted_vals[c] - sorted_vals[f]) * (k - f)
 
 
-def simulate(plan, pool, keys, start_min, end_min, replays, seed):
+def simulate(plan, pool, keys, start_min, end_min, replays, seed, levels=None, value_r=None, direction="up", start=None):
+    """levels: per bar, (stop, target) on the replayed chart (default: the
+    plan's own, every bar). value_r: price at the end -> R (default: from the
+    plan's entry and risk). direction "down": stop above, target below."""
     entry, stop, target = plan["entry"], plan["stop"], plan["target"]
     risk = entry - stop
     slots = list(range(start_min, end_min, STEP))
     if not slots:
         raise m.TraderError("no 5-minute bars left between the entry and the end of the replay")
+    if levels is None:
+        levels = [(stop, target)] * len(slots)
+    if value_r is None:
+        value_r = lambda px_: (px_ - entry) / risk  # noqa: E731
+    up = direction == "up"
+    p0 = entry if start is None else start
     lists = [draw_list(pool, keys, s) for s in slots]
     rng = random.Random(seed)
     tgt = stp = nei = green = 0
@@ -107,19 +123,20 @@ def simulate(plan, pool, keys, start_min, end_min, replays, seed):
     band_vals = [[] for _ in slots]
     samples = []
     for n in range(replays):
-        p = entry
+        p = p0
         out = None
         path = [p] if n < 160 else None
         for k, lst in enumerate(lists):
             ro, rh, rl, rc = lst[rng.randrange(len(lst))]
             lo, hi = p * rl, p * rh
             p_next = p * rc
-            if lo <= stop:
+            s_k, t_k = levels[k]
+            if (lo <= s_k) if up else (hi >= s_k):
                 out = "stop"
-            elif hi >= target:
+            elif (hi >= t_k) if up else (lo <= t_k):
                 out = "target"
             if out:
-                p = stop if out == "stop" else target
+                p = s_k if out == "stop" else t_k
                 if path is not None:
                     path.append(p)
                 for kk in range(k, len(slots)):
@@ -138,8 +155,8 @@ def simulate(plan, pool, keys, start_min, end_min, replays, seed):
             r = -1.0
         else:
             nei += 1
-            r = (p - entry) / risk
-            if p > entry:
+            r = value_r(p)
+            if r > 0:
                 green += 1
         rs.append(r)
         closes.append(p)
@@ -167,29 +184,32 @@ def simulate(plan, pool, keys, start_min, end_min, replays, seed):
             "bands": bands, "samples": samples, "histogram": {"low": lo_c, "width": width, "counts": hist}}
 
 
-def day_stop(plan, d_or_hi, d_or_lo, entry, bars_before):
+def day_stop(plan, d_or_hi, d_or_lo, entry, bars_before, up=True):
     rule = plan.get("stop_rule") or "or-mid"
     tick = plan["tick"]
+    s = 1 if up else -1
     if rule == "or-mid":
         raw = (d_or_hi + d_or_lo) / 2.0
-    elif rule == "or-low":
-        raw = d_or_lo
+    elif rule in ("or-low", "or-high", "or-far"):
+        raw = d_or_lo if up else d_or_hi
     elif rule.startswith("pct:"):
-        raw = entry * (1 - float(rule[4:]) / 100.0)
+        raw = entry * (1 - s * float(rule[4:]) / 100.0)
     elif rule.startswith("atr:"):
         a = m.atr(bars_before, 14)
         if a is None:
             return None
-        raw = entry - float(rule[4:]) * a
+        raw = entry - s * float(rule[4:]) * a
     else:  # price:X -> the same percent distance as the plan
-        raw = entry * (1 - plan["risk_pct"] / 100.0)
-    return m.to_tick(raw, tick, "down")
+        raw = entry * (1 - s * plan["risk_pct"] / 100.0)
+    return m.to_tick(raw, tick, "down" if up else "up")
 
 
 def history(plan, sessions, cfg, until_hm):
-    """The plan's rule on each real past session."""
-    if plan.get("setup") != "orb" or plan.get("or_minutes") is None:
+    """The plan's rule on each real past session (for an option: the
+    underlying's moves, in the underlying's R)."""
+    if plan.get("setup") != "orb" or plan.get("or_minutes") is None or str(plan.get("stop_rule", "")).startswith("prem:"):
         return None
+    up = plan.get("direction", "up") == "up"
     seg = plan["segment"]
     orm = int(plan["or_minutes"])
     fired = tgt = stp = nei = 0
@@ -213,31 +233,31 @@ def history(plan, sessions, cfg, until_hm):
                 continue
             if ct > last:
                 break
-            if b[4] > hi:
+            if (b[4] > hi) if up else (b[4] < lo):
                 ent = (i, b[4])
                 break
         if not ent:
             continue
         i, price = ent
-        stop = day_stop(plan, hi, lo, price, day[: i + 1])
-        if stop is None or stop >= price:
+        stop = day_stop(plan, hi, lo, price, day[: i + 1], up)
+        if stop is None or ((stop >= price) if up else (stop <= price)):
             continue
-        risk = price - stop
-        target = m.to_tick(price + plan["target_r"] * risk, plan["tick"], "half")
+        risk = abs(price - stop)
+        target = m.to_tick(price + (1 if up else -1) * plan["target_r"] * risk, plan["tick"], "half")
         fired += 1
         out, r, last_c = None, None, price
         for b in day[i + 1:]:
             if b[0] >= until:
                 break
-            if b[3] <= stop:
+            if (b[3] <= stop) if up else (b[2] >= stop):
                 out, r = "stop", -1.0
                 break
-            if b[2] >= target:
+            if (b[2] >= target) if up else (b[3] <= target):
                 out, r = "target", float(plan["target_r"])
                 break
             last_c = b[4]
         if out is None:
-            out, r = "neither", (last_c - price) / risk
+            out, r = "neither", (1 if up else -1) * (last_c - price) / risk
         tgt += out == "target"
         stp += out == "stop"
         nei += out == "neither"
@@ -293,9 +313,34 @@ def load_plan(a, cfg):
     plan = m.read_json(m.path("plan.json"), None)
     if not plan:
         raise m.TraderError("no %s: run /india-exit first, or give the plan as flags" % m.shown(m.path("plan.json")))
-    inst = m.resolve(("MCX:" if plan["segment"] == "MCX" else "") + plan["symbol"], dt.date.fromisoformat(plan["date"]), cfg,
-                     contract=plan.get("contract"))
-    return plan, inst
+    day = dt.date.fromisoformat(plan["date"])
+    u = plan.get("underlying")
+    if u:  # an option: replay the stock or index that triggered it
+        return plan, m.resolve(u["symbol"], day, cfg)
+    return plan, m.instrument_for(plan["symbol"], plan["segment"], day, cfg, contract=plan.get("contract"))
+
+
+def option_setup(plan, slots, day):
+    """Per bar: the underlying prices where the option would be at its stop
+    and its target (time decay moves them), and the end-of-day valuation."""
+    u, o = plan["underlying"], plan["option"]
+    if not o.get("iv"):
+        raise m.TraderError("the plan has no implied volatility to reprice the option with")
+    K, iv, rf, typ = float(o["strike"]), float(o["iv"]), float(o.get("risk_free") or 0.06), o["type"]
+    up = typ == "CE"
+    far = float("inf") if up else -float("inf")
+    levels = []
+    for sl in slots:
+        T = m.years_to_expiry(m.at(day, "%02d:%02d" % ((sl + STEP) // 60, (sl + STEP) % 60)), plan["expiry"])
+        us = m.underlying_at(plan["stop"], u["entry"], K, T, rf, iv, typ)
+        ut = m.underlying_at(plan["target"], u["entry"], K, T, rf, iv, typ)
+        levels.append((us if us is not None else -far, ut if ut is not None else far))
+    T_end = m.years_to_expiry(m.at(day, "%02d:%02d" % ((slots[-1] + STEP) // 60, (slots[-1] + STEP) % 60)), plan["expiry"])
+    risk = plan["entry"] - plan["stop"]
+
+    def value_r(px_):
+        return (m.bs_price(px_, K, T_end, rf, iv, typ) - plan["entry"]) / risk
+    return levels, value_r, "up" if up else "down", T_end, (K, iv, rf, typ)
 
 
 def cmd_run(a, cfg):
@@ -323,8 +368,25 @@ def cmd_run(a, cfg):
         raise m.TraderError("only %d full sessions before %s in the data (need %d): too few for a fair pool"
                             % (len(sessions), plan["date"], MIN_SESSIONS))
     pool, keys = build_pool(sessions, a.window)
-    mc = simulate(plan, pool, keys, minute_of(entry_dt), minute_of(m.at(day, until_hm)), a.replays, a.seed)
-    hist = history(plan, sessions, cfg, until_hm)
+    start_min, end_min = minute_of(entry_dt), minute_of(m.at(day, until_hm))
+    if plan.get("underlying"):
+        u = plan["underlying"]
+        slots = list(range(start_min, end_min, STEP))
+        if not slots:
+            raise m.TraderError("no 5-minute bars left between the entry and the end of the replay")
+        levels, value_r, direction, T_end, bs = option_setup(plan, slots, day)
+        mc = simulate(plan, pool, keys, start_min, end_min, a.replays, a.seed, levels, value_r, direction, u["entry"])
+        K, iv, rf, typ = bs
+        mc["premium_median"] = round(m.bs_price(mc["close_median"], K, T_end, rf, iv, typ), 2)
+        mc["premium_p5"] = round(m.bs_price(mc["close_p5" if typ == "CE" else "close_p95"], K, T_end, rf, iv, typ), 2)
+        mc["premium_p95"] = round(m.bs_price(mc["close_p95" if typ == "CE" else "close_p5"], K, T_end, rf, iv, typ), 2)
+        ur = abs(u["target"] - u["entry"]) / abs(u["entry"] - u["stop"]) if u.get("stop") and u.get("target") else plan["target_r"]
+        hplan = dict(plan, segment=u["segment"], tick=u["tick"], target_r=round(ur, 4), direction=u["direction"],
+                     risk_pct=abs(u["entry"] - u["stop"]) / u["entry"] * 100 if u.get("stop") else plan["risk_pct"])
+        hist = history(hplan, sessions, cfg, until_hm)
+    else:
+        mc = simulate(plan, pool, keys, start_min, end_min, a.replays, a.seed)
+        hist = history(plan, sessions, cfg, until_hm)
     lines, lean = verdict(mc, plan["target_r"])
     doc = {"plan": plan, "mc": mc, "history": hist, "verdict": lines, "lean": lean, "source": src,
            "pool": {"sessions": len(sessions), "first": min(sessions).isoformat(), "last": max(sessions).isoformat(),
@@ -342,27 +404,37 @@ def cmd_run(a, cfg):
 def render(doc):
     p, mc, h = doc["plan"], doc["mc"], doc["history"]
     t = p["tick"]
-    out = ["%s replays of the rest of the session, %s to %s IST (%d five-minute bars), seed %d." % (
-        "{:,}".format(mc["replays"]), mc["start"], mc["until"], mc["bars"], mc["seed"]),
-        "Plan: %s %s long at %s, stop %s, target %s (%gR). Pool: %d full %s sessions, %s to %s (%s)." % (
+    day = dt.date.fromisoformat(p["date"])
+    u = p.get("underlying")
+    out = ["%s replays of the rest of the session, %s to %s (%d five-minute bars), seed %d." % (
+        "{:,}".format(mc["replays"]), m.say_hm(day, mc["start"]), m.say_hm(day, mc["until"]), mc["bars"], mc["seed"]),
+        "Plan: %s %s, bought at %s, stop %s, target %s (%gR). Pool: %d full %s sessions of %s, %s to %s (%s)." % (
             p["symbol"], p["date"], m.px(p["entry"], t), m.px(p["stop"], t), m.px(p["target"], t), p["target_r"],
-            doc["pool"]["sessions"], p["segment"], doc["pool"]["first"], doc["pool"]["last"], doc["source"]),
+            doc["pool"]["sessions"], u["segment"] if u else p["segment"], u["symbol"] if u else p["symbol"],
+            doc["pool"]["first"], doc["pool"]["last"], doc["source"]),
         "  target first   %5.1f %%" % mc["target_first"],
         "  stop first     %5.1f %%" % mc["stop_first"],
         "  neither        %5.1f %%   still open at %s" % (mc["neither"], mc["until"]),
         "  green          %5.1f %%   target first, or above the entry at %s" % (mc["green"], mc["until"]),
-        "  Price at %s: median %s, 90 %% of replays between %s and %s." % (
-            mc["until"], m.px(mc["close_median"], t), m.px(mc["close_p5"], t), m.px(mc["close_p95"], t)),
+        "  %s at %s: median %s, 90 %% of replays between %s and %s." % (
+            u["symbol"] if u else "Price", mc["until"], m.px(mc["close_median"], u["tick"] if u else t),
+            m.px(mc["close_p5"], u["tick"] if u else t), m.px(mc["close_p95"], u["tick"] if u else t)),
         "  Average R: %+.3f" % mc["avg_r"]]
+    if u:
+        out.insert(2, "Option: the replays move %s and reprice %s with Black-Scholes at %.1f%% volatility (held fixed), "
+                   "time decay included." % (u["symbol"], p["symbol"], p["option"]["iv"] * 100))
+        out.append("  The option at those %s prices at %s: median %s, 90 %% between %s and %s." % (
+            u["symbol"], mc["until"], m.px(mc["premium_median"], t), m.px(mc["premium_p5"], t), m.px(mc["premium_p95"], t)))
     if h is None:
         out.append("History: a level setup has no opening-range rule to re-run on past sessions.")
     elif h["fired"] == 0:
         out.append("History: the same rule never fired on those %d real sessions." % h["sessions"])
     else:
-        out.append("History: the same rule on each of those %d real sessions fired %d times:" % (h["sessions"], h["fired"]))
+        out.append("History: the same rule on each of those %d real sessions%s fired %d times:" % (
+            h["sessions"], " (on %s itself, in its own R)" % u["symbol"] if u else "", h["fired"]))
         out.append("%d target, %d stop, %d neither. Average R %+.3f." % (h["target"], h["stop"], h["neither"], h["avg_r"]))
     out.extend(doc["verdict"])
-    out.append("A simulation from the last 60 days of %s's own bars, not a prediction." % p["symbol"])
+    out.append("A simulation from the last 60 days of %s's own bars, not a prediction." % (u["symbol"] if u else p["symbol"]))
     return "\n".join(out)
 
 
@@ -371,8 +443,11 @@ def cmd_chart(a):
     if not doc:
         raise m.TraderError("no saved run: timemachine.py run --write first")
     p, bands = doc["plan"], doc["mc"]["bands"]
-    lo = min(b["p5"] for b in bands + [{"p5": p["stop"]}])
-    hi = max(b["p95"] for b in bands + [{"p95": p["target"]}])
+    if p.get("underlying") and p["underlying"].get("stop"):  # an option: the fan is the underlying's
+        u = p["underlying"]
+        p = dict(p, entry=u["entry"], stop=u["stop"], target=u["target"], tick=u["tick"])
+    lo = min([b["p5"] for b in bands] + [p["stop"], p["target"]])
+    hi = max([b["p95"] for b in bands] + [p["stop"], p["target"]])
     rows, cols = 18, min(len(bands), 70)
     stepc = max(1, len(bands) // cols)
     picks = bands[::stepc]

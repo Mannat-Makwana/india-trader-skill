@@ -8,6 +8,7 @@ trader-india/state/broker.json.
   ticket.py approve --index 1 --reply "yes"        record the user's yes, word for word
   ticket.py paper --index 1 [--price 1284.20]      paper mode: record a simulated fill
   ticket.py result --index 1 --leg entry --status placed --broker-id 2512110001 --filled-qty 55 --filled-price 1284.20
+                                                   (--filled-qty as Kite reports it: shares for an option, lots for MCX)
   ticket.py fill --symbol RELIANCE --side sell --qty 55 --price 1299.50
   ticket.py flatten --symbol RELIANCE --qty 55     a MARKET sell to get out by flat-by
   ticket.py log
@@ -24,7 +25,8 @@ import os
 import re
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "india-core"))
+_HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [os.path.join(_HERE, "india-core"), os.path.join(_HERE, "..", "india-core")]  # bundled copy first (claude.ai)
 import indiacore as m  # noqa: E402
 
 YES_WORDS = {"yes", "y", "haan", "ha", "han", "confirm", "confirmed"}
@@ -80,9 +82,13 @@ def render_ticket(order, idx, total, cfg, now):
     unit = order.get("qty_unit") or ("shares" if order["segment"] == "NSE" else "lots")
     acct = "PAPER (simulated: no broker call)" if paper else "LIVE account, Zerodha Kite"
     lines = ["ORDER %d of %d, %s" % (idx, total, acct)]
+    if order["segment"] == "NFO":
+        where = " (NSE option, %s shares a lot = %s shares)" % (m.group_in(str(order.get("lot_size"))),
+                                                                m.group_in(str(order["qty"] * int(order.get("lot_size") or 1))))
+    else:
+        where = " (%s)" % order["contract"] if order.get("contract") else " (NSE)"
     lines.append("  %s %d %s %s%s, %s, %s, good for today" % (
-        order["side"].upper(), order["qty"], unit, order["tradingsymbol"],
-        " (%s)" % order["contract"] if order.get("contract") else " (NSE)", order["order_type"] +
+        order["side"].upper(), order["qty"], unit, order["tradingsymbol"], where, order["order_type"] +
         (" at %s" % m.px(order["limit_price"], tick) if order.get("limit_price") else ""), order.get("product", "MIS")))
     ks = order.get("kite_stop")
     plan = order.get("plan") or {}
@@ -100,7 +106,7 @@ def render_ticket(order, idx, total, cfg, now):
     if order.get("why"):
         lines.append("  why: " + order["why"])
     if plan.get("flat_by"):
-        lines.append("  flat by %s IST (MIS: your broker may square it off on its own a little later)" % plan["flat_by"])
+        lines.append("  flat by %s (MIS: your broker may square it off on its own a little later)" % m.say_hm(now.date(), plan["flat_by"]))
     lines.append("  %s: %s" % (st, why))
     if st == "READY":
         if paper:
@@ -113,6 +119,9 @@ def render_ticket(order, idx, total, cfg, now):
                 lines.append("    " + json.dumps(ks))
             if order["segment"] == "MCX":
                 lines.append("  MCX: confirm the tradingsymbol and that Kite's quantity counts lots with search_instruments first.")
+            if order["segment"] == "NFO":
+                lines.append("  NFO: confirm the tradingsymbol with search_instruments first; Kite's quantity for an option "
+                             "counts shares (%d lots x %s)." % (order["qty"], m.group_in(str(order.get("lot_size")))))
     return "\n".join(lines), st
 
 
@@ -138,7 +147,8 @@ def is_explicit_yes(reply, order, idx):
         if re.fullmatch(r"\d+(\.\d+)?", tok):
             if tok not in ok_nums and not _price_like(tok, order):
                 return False, "the reply names %s, which is not this order's number, quantity or price" % tok
-        elif re.fullmatch(r"[a-z][a-z0-9&\-]{2,}", tok) and tok.upper() in _known_symbols() and tok not in ok_syms:
+        elif re.fullmatch(r"[a-z][a-z0-9&\-]{2,}", tok) and tok not in ok_syms and (
+                tok.upper() in _known_symbols() or (m.parse_option(tok.upper()) and re.search(r"\d", tok))):
             return False, "the reply names %s, a different symbol" % tok.upper()
     return True, "explicit yes"
 
@@ -172,16 +182,16 @@ def apply_fill(pf, sym, seg, side, qty, price, pv, cfg):
     if side == "buy":
         newq = pos["qty"] + qty
         pos["avg"] = (pos["avg"] * pos["qty"] + price * qty) / newq if newq else 0.0
-        if seg == "NSE":
-            pf["cash"] -= qty * price
+        if seg in ("NSE", "NFO"):  # an option's premium is paid in full: lots x lot size x price
+            pf["cash"] -= qty * price * (pv if seg == "NFO" else 1)
         else:
             mg = qty * price * pv * mp
             pos["margin"] = pos.get("margin", 0.0) + mg
             pf["cash"] -= mg
         pos["qty"] = newq
     else:
-        if seg == "NSE":
-            pf["cash"] += qty * price
+        if seg in ("NSE", "NFO"):
+            pf["cash"] += qty * price * (pv if seg == "NFO" else 1)
         else:
             frac = qty / float(pos["qty"]) if pos["qty"] else 1.0
             mg = pos.get("margin", 0.0) * frac
@@ -289,7 +299,13 @@ def cmd_result(a, cfg, now):
           "max_loss": (v or {}).get("info", {}).get("max_loss_total", plan.get("max_loss")) if a.leg == "entry" else None}
     if a.filled_qty:
         ev.update(filled_qty=a.filled_qty, filled_price=a.filled_price)
-        pf = apply_fill(portfolio(cfg), o["symbol"], o["segment"], ev["side"], int(a.filled_qty), float(a.filled_price),
+        fq = int(a.filled_qty)
+        if o["segment"] == "NFO":  # Kite reports an option's quantity in shares
+            lot = int(o.get("lot_size") or 1)
+            if fq % lot:
+                raise m.TraderError("%d shares is not a whole number of %s-share lots: check the fill in Kite" % (fq, lot))
+            fq //= lot
+        pf = apply_fill(portfolio(cfg), o["symbol"], o["segment"], ev["side"], fq, float(a.filled_price),
                         float(plan.get("point_value") or 1), cfg)
         pf["updated"] = now.strftime("%Y-%m-%d %H:%M")
         m.write_json(m.path("portfolio.json"), pf)
@@ -325,18 +341,28 @@ def cmd_flatten(a, cfg, now):
     qty = a.qty if a.qty else (pos or {}).get("qty", 0)
     if qty <= 0:
         raise m.TraderError("nothing to flatten: no %s position in trader-india/portfolio.json (give --qty from the broker's positions)" % sym)
-    inst = m.resolve(("MCX:" if seg == "MCX" else "") + sym, now.date(), cfg, contract=a.contract)
+    inst = m.instrument_for(sym, seg, now.date(), cfg, contract=a.contract)
+    lot = int(inst.get("lot_size") or 1) if seg == "NFO" else 1
+    otype, lim = "MARKET", None
+    if seg == "NFO":  # no market orders on options: a limit well under the last price, so it fills
+        last = a.price
+        if last is None:
+            raise m.TraderError("an option is sold with a LIMIT order: give --price (its last price; the limit goes 5%% under it)")
+        otype, lim = "LIMIT", max(inst["tick"], m.to_tick(float(last) * 0.95, inst["tick"], "down"))
     kite = {"variety": "regular", "exchange": inst["exchange"], "tradingsymbol": inst["kite_symbol"], "transaction_type": "SELL",
-            "quantity": int(qty), "product": cfg.get("product") or "MIS", "order_type": "MARKET", "validity": "DAY"}
+            "quantity": int(qty) * lot, "product": cfg.get("product") or "MIS", "order_type": otype, "validity": "DAY"}
+    if lim is not None:
+        kite["price"] = lim
     order = {"symbol": sym, "segment": seg, "exchange": inst["exchange"], "tradingsymbol": inst["kite_symbol"],
-             "contract": inst.get("contract"), "side": "sell", "qty": int(qty), "qty_unit": inst["qty_unit"],
-             "order_type": "MARKET", "limit_price": None, "product": kite["product"], "stop": None, "target": None,
+             "contract": inst.get("contract"), "lot_size": inst.get("lot_size"), "side": "sell", "qty": int(qty), "qty_unit": inst["qty_unit"],
+             "order_type": otype, "limit_price": lim, "product": kite["product"], "stop": None, "target": None,
              "kite": kite, "kite_stop": None, "why": "flatten: close %d %s by the flat-by time, win or lose" % (qty, sym),
              "plan": {"date": now.date().isoformat(), "tick": inst["tick"], "point_value": inst["point_value"]}}
     m.write_json(m.path("orders.json"), {"created": now.strftime("%Y-%m-%d %H:%M"), "source": "india-broker flatten",
                                          "orders": [order]})
-    print("Wrote a MARKET sell of %d %s to %s. Next: /india-risk (an exit is never blocked by day limits), then show the "
-          "ticket and get the user's yes." % (qty, inst["kite_symbol"], m.shown(m.path("orders.json"))))
+    print("Wrote a %s sell of %d %s %s to %s. Next: /india-risk (an exit is never blocked by day limits), then show the "
+          "ticket and get the user's yes." % (otype if lim is None else "LIMIT (at %s)" % m.px(lim, inst["tick"]), qty,
+                                              inst["qty_unit"] if seg != "NSE" else "shares", inst["kite_symbol"], m.shown(m.path("orders.json"))))
     if not cfg.get("paper", True):
         print("Before placing it: cancel the open stop-loss order for %s (get_orders, then cancel_order with its id), "
               "or the stop could sell the same shares again." % sym)
@@ -383,8 +409,9 @@ def main(argv=None):
     s.add_argument("--note")
     s = sub.add_parser("flatten")
     s.add_argument("--symbol", required=True)
-    s.add_argument("--qty", type=int)
+    s.add_argument("--qty", type=int, help="shares (NSE) or lots (MCX, options)")
     s.add_argument("--contract")
+    s.add_argument("--price", type=float, help="an option's last price: it is sold with a limit 5%% under it")
     s = sub.add_parser("log")
     s.add_argument("--all", action="store_true")
     for sp in sub.choices.values():

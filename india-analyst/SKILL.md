@@ -85,5 +85,7 @@ an order.
   passed that exact order today, the user typed an explicit yes for that one ticket in the chat, and the
   user clicked Allow once on Claude's own card for each Kite `place_order` call (the order tools set to
   "Needs approval", never "Always allow").
-- No options, short selling or leverage unless the config allows it and the user confirms.
+- Options only when `"allow_options": true` is in the user's own config and the user confirms, and only
+  buying calls and puts, never writing them (SEBI: 91% of individual F&O traders lost money in FY25).
+  No short selling or leverage unless the config allows it and the user confirms.
 - Broker keys live in environment variables or the MCP server's config, never in the chat.

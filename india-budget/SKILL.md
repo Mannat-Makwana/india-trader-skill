@@ -1,10 +1,10 @@
 ---
 name: india-budget
 description: >-
-  Budget Manager for NSE stocks and MCX futures. Sizes every position to your
-  capital and your max loss per trade, in rupees. Reads the plan from
-  india-exit (entry, stop, target), finds the whole shares (NSE) or whole
-  lots (MCX) that fit inside four limits (max loss per trade including
+  Budget Manager for NSE stocks, NSE options and MCX futures. Sizes every
+  position to your capital and your max loss per trade, in rupees. Reads the
+  plan from india-exit (entry, stop, target), finds the whole shares (NSE)
+  or whole lots (MCX, options: the premium paid in full) that fit inside four limits (max loss per trade including
   Zerodha's estimated charges, position cap, max order, cash or estimated
   MCX margin), says which limit decided it, and writes ONE proposed order
   (an MIS entry plus its stop-loss order, in Zerodha Kite's order format) to
@@ -36,6 +36,19 @@ python3 "${CLAUDE_SKILL_DIR}/size.py" --limit 1284.50    # a LIMIT order at 1,28
 
 `--now "2026-12-11 09:41"` pins the clock (IST). A plan for another day is refused.
 
+## Options
+
+An option is sized in whole lots (RELIANCE 500 shares, NIFTY 65). One lot
+costs premium x lot size, paid in full: no leverage. The loss at the stop is
+(entry - stop) x lot size plus Zerodha's option charges (₹20 an order, STT
+0.15% of the sell premium, exchange 0.03553%, stamp, SEBI, GST). The order
+is a LIMIT at the premium plus `options.limit_buffer_pct` (1%), rounded up
+to the tick: Zerodha blocks market orders on stock options. The stop-loss
+is SL (a trigger and a limit 5% under it): NSE takes no SL-M on options.
+Kite's quantity for an option is in SHARES (lots x lot size); the order
+file shows both. A ₹500 max loss rarely fits one lot of a stock option: say
+so plainly, never raise the limit for the user.
+
 ## What it reads and writes
 
 | file | what |
@@ -64,6 +77,12 @@ If `trader-india/config.json` does not exist, copy `config.example.json` into
 - **charges**: Zerodha's published rates (zerodha.com/charges, read 2026-12-16). Change them for
   another broker. **include_charges** true counts them inside the max loss.
 - **blocked**: symbols they never want to trade.
+- **display_tz**: show times in their own zone too, an IANA name like `Africa/Nairobi` (EAT) or
+  `Asia/Dubai`; empty means India time only. **notify**: desktop notifications on triggers and alerts.
+- **allow_options** (false) and **options**: whether NSE options may be bought at all, and how:
+  `expiry` near, `min_days_to_expiry` 2, `strike` atm, `no_expiry_day_entries`, `min_premium_inr` 2,
+  `min_oi_lots` 50, `order_type` LIMIT with `limit_buffer_pct` 1, `stop_limit_buffer_pct` 5,
+  `risk_free_pct` 6. Ask before turning options on; never turn them on for the user.
 - Keep **paper** true until they have watched it work.
 - **holidays**: add the 2027 NSE and MCX holiday lists when the exchanges publish them.
 
@@ -144,5 +163,7 @@ a 16-point stop) and sizes 2 lots of CRUDEOILM instead. The order written:
   passed that exact order today, the user typed an explicit yes for that one ticket in the chat, and the
   user clicked Allow once on Claude's own card for each Kite `place_order` call (the order tools set to
   "Needs approval", never "Always allow").
-- No options, short selling or leverage unless the config allows it and the user confirms.
+- Options only when `"allow_options": true` is in the user's own config and the user confirms, and only
+  buying calls and puts, never writing them (SEBI: 91% of individual F&O traders lost money in FY25).
+  No short selling or leverage unless the config allows it and the user confirms.
 - Broker keys live in environment variables or the MCP server's config, never in the chat.

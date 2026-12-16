@@ -1,18 +1,20 @@
 ---
 name: india-scanner
 description: >-
-  Chart Scanner for NSE stocks and MCX commodities. Builds the list of NSE
-  stocks from Upstox's public instrument file (ETFs left out) plus the
-  non-agri MCX futures, runs a pre-market scan of daily closes (20-day
+  Chart Scanner for NSE stocks, NSE indices and MCX commodities. Builds the
+  list of NSE stocks from Upstox's public instrument file (ETFs left out)
+  plus the non-agri MCX futures (or, with --segment fno, only the stocks and
+  indices that have options), runs a pre-market scan of daily closes (20-day
   closing-high breakout, bull flag, reclaimed the 20-day average, oversold,
   oversold bounce) and an intraday opening-range breakout scan on 5-minute
-  bars, then writes trader-india/watchlist.json for india-news and
-  india-entry. Free data, India time. Use when the user says "scan the
+  bars (for F&O names also breakdowns, for puts), then writes
+  trader-india/watchlist.json for india-news and india-entry. Free data. Use when the user says "scan the
   market", "scan NSE", "find me setups", "what is breaking out", "opening
   range breakouts", "scan commodities", "scan MCX", "oversold stocks",
-  "pre-market scan", "build my watchlist", "what should I look at today", or
+  "pre-market scan", "scan F&O stocks", "option stocks breaking out",
+  "build my watchlist", "what should I look at today", or
   at the start of a trading day before /india-news.
-argument-hint: "[universe | daily | orb] [--segment nse|mcx|all] [--at HH:MM]"
+argument-hint: "[universe | daily | orb] [--segment nse|mcx|fno|all] [--direction up|down|both] [--at HH:MM]"
 ---
 
 # india-scanner
@@ -32,6 +34,8 @@ python3 "${CLAUDE_SKILL_DIR}/scan.py" daily --symbols RELIANCE,TCS,INFY # or --w
 python3 "${CLAUDE_SKILL_DIR}/scan.py" orb                               # after 9:35 IST (NSE), 9:20 (MCX)
 python3 "${CLAUDE_SKILL_DIR}/scan.py" orb --at 10:15 --segment nse      # cut the clock at 10:15 IST
 python3 "${CLAUDE_SKILL_DIR}/scan.py" orb --commodities CRUDEOIL,GOLDM,NATURALGAS
+python3 "${CLAUDE_SKILL_DIR}/scan.py" daily --segment fno               # only stocks with options, plus NIFTY, BANKNIFTY, ...
+python3 "${CLAUDE_SKILL_DIR}/scan.py" orb --segment fno --direction both   # breakouts (calls) and breakdowns (puts)
 ```
 
 Flags: `--min-price 50` (₹), `--min-turnover-cr 10` (daily: last session's
@@ -97,6 +101,16 @@ The opening range is the first 15 minutes: NSE 9:15 to 9:30, MCX 9:00 to
 Before the first bar after the range closes, on a weekend or holiday, or
 after the last entry time, it says so in one line and writes nothing.
 
+## F&O names and breakdowns
+
+`--segment fno` scans only the stocks that have NSE options (about 200, from
+Upstox's F&O file) plus the indices with options (NIFTY, BANKNIFTY,
+FINNIFTY, MIDCPNIFTY, NIFTYNXT50; index bars from Upstox). `--direction
+down` or `both` also lists breakdowns: the first completed bar to close
+BELOW the range low. A breakdown can only be traded by buying a put, so it
+needs `--segment fno`. Each hit says which side: `-> a call (CE)` or `-> a
+put (PE)`; hand it to `/india-entry SYMBOL --option CE|PE`.
+
 ## Steps
 
 1. Once a week: `scan.py universe`.
@@ -142,5 +156,7 @@ setup works.
   passed that exact order today, the user typed an explicit yes for that one ticket in the chat, and the
   user clicked Allow once on Claude's own card for each Kite `place_order` call (the order tools set to
   "Needs approval", never "Always allow").
-- No options, short selling or leverage unless the config allows it and the user confirms.
+- Options only when `"allow_options": true` is in the user's own config and the user confirms, and only
+  buying calls and puts, never writing them (SEBI: 91% of individual F&O traders lost money in FY25).
+  No short selling or leverage unless the config allows it and the user confirms.
 - Broker keys live in environment variables or the MCP server's config, never in the chat.

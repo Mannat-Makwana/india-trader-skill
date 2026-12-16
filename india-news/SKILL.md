@@ -1,10 +1,10 @@
 ---
 name: india-news
 description: >-
-  News Monitor for NSE stocks and MCX commodities. Tracks headlines on every
-  stock or commodity you watch (Google News, India edition) and how far each
+  News Monitor for NSE stocks, indices, options and MCX commodities. Tracks
+  headlines on every name you watch (an option's news is its stock's) (Google News, India edition) and how far each
   one is from the previous close (Upstox candles). Shows only what is new
-  since the last check, newest first, in India time, tags each item
+  since the last check, newest first, in your time zone, tags each item
   (results, analyst, deal, corporate action like dividend/bonus/block deal,
   regulatory like SEBI/RBI, management, macro like RBI policy/OPEC/rupee,
   halt or circuit) and never repeats one. Use when the user says "any news
@@ -26,6 +26,7 @@ python3 "${CLAUDE_SKILL_DIR}/news.py" --tickers RELIANCE,TCS,MCX:CRUDEOIL     # 
 python3 "${CLAUDE_SKILL_DIR}/news.py" --tickers HDFCBANK --hours 24 --all     # everything in the window
 python3 "${CLAUDE_SKILL_DIR}/news.py" --watchlist                              # the scanner's hits
 python3 "${CLAUDE_SKILL_DIR}/news.py" --tickers GOLDM --no-move --max 12
+python3 "${CLAUDE_SKILL_DIR}/news.py" --tickers NIFTY,RELIANCE26DEC1280CE      # an index; an option -> RELIANCE
 ```
 
 ## What it reads and writes
@@ -78,5 +79,7 @@ never says news makes a trade good or bad, and never shows an item twice
   passed that exact order today, the user typed an explicit yes for that one ticket in the chat, and the
   user clicked Allow once on Claude's own card for each Kite `place_order` call (the order tools set to
   "Needs approval", never "Always allow").
-- No options, short selling or leverage unless the config allows it and the user confirms.
+- Options only when `"allow_options": true` is in the user's own config and the user confirms, and only
+  buying calls and puts, never writing them (SEBI: 91% of individual F&O traders lost money in FY25).
+  No short selling or leverage unless the config allows it and the user confirms.
 - Broker keys live in environment variables or the MCP server's config, never in the chat.

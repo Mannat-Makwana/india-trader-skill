@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The India Trader Skill: A Plain-English Guide</title>
+<style>
+  @page { size: A4; margin: 15mm 17mm 15mm 17mm; }
+  :root {
+    --ink: #1c2733; --soft: #55616e; --line: #d9dee4; --paper: #fbfaf7;
+    --saffron: #d9731a; --saffron-bg: #fdf1e5; --green: #23794f; --green-bg: #e7f4ec;
+    --red: #b8372b; --red-bg: #fbeae8; --blue: #2b5c8a; --blue-bg: #e9f0f7; --grey-bg: #f1f2f4;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { font-family: "Avenir Next", "Helvetica Neue", Arial, sans-serif; color: var(--ink);
+         font-size: 9.7pt; line-height: 1.45; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  h1, h2, h3 { font-family: "Charter", Georgia, serif; line-height: 1.2; margin: 0; }
+  h2 { font-size: 19pt; margin: 0 0 3mm; }
+  h2 .num { color: var(--saffron); font-family: "Avenir Next", sans-serif; font-weight: 600; font-size: 11pt;
+            display: block; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 1.5mm; }
+  h3 { font-size: 12pt; margin: 4.5mm 0 1.5mm; }
+  p { margin: 0 0 2.6mm; }
+  .lead { font-size: 11pt; color: var(--soft); margin-bottom: 4.5mm; }
+  section { page-break-before: always; }
+  .keep { page-break-inside: avoid; break-inside: avoid; }
+  ul, ol { margin: 0 0 3mm; padding-left: 5.5mm; }
+  li { margin-bottom: 1.2mm; }
+  b, strong { font-weight: 600; }
+  .say { font-family: "Charter", Georgia, serif; font-style: italic; color: var(--blue); }
+  code, .mono { font-family: "SF Mono", Menlo, monospace; font-size: 9pt; background: var(--grey-bg);
+                padding: .3mm 1.2mm; border-radius: 1mm; }
+
+  /* cover */
+  .cover { height: 264mm; display: flex; flex-direction: column; justify-content: space-between; }
+  .cover .top { border-top: 3mm solid var(--saffron); padding-top: 16mm; }
+  .cover .kicker { font-size: 11pt; letter-spacing: .14em; text-transform: uppercase; color: var(--saffron); font-weight: 600; }
+  .cover h1 { font-size: 40pt; margin: 5mm 0 6mm; letter-spacing: -.01em; }
+  .cover .sub { font-size: 15pt; color: var(--soft); max-width: 140mm; line-height: 1.45; }
+  .cover .chips { margin-top: 12mm; display: flex; flex-wrap: wrap; gap: 2.5mm; }
+  .chip { border: .35mm solid var(--line); border-radius: 10mm; padding: 1.5mm 4mm; font-size: 9.5pt; color: var(--soft); }
+  .cover .foot { font-size: 9pt; color: var(--soft); border-top: .3mm solid var(--line); padding-top: 4mm; }
+
+  /* boxes */
+  .box { border-radius: 2.5mm; padding: 4mm 5mm; margin: 3mm 0 4mm; }
+  .box.warn { background: var(--red-bg); border-left: 1.5mm solid var(--red); }
+  .box.tip { background: var(--green-bg); border-left: 1.5mm solid var(--green); }
+  .box.note { background: var(--saffron-bg); border-left: 1.5mm solid var(--saffron); }
+  .box.plain { background: var(--grey-bg); }
+  .box h4 { margin: 0 0 1.5mm; font-size: 10.8pt; }
+  .box p:last-child, .box ul:last-child { margin-bottom: 0; }
+
+  /* glossary */
+  .gloss { display: grid; grid-template-columns: 38mm 1fr; border-top: .3mm solid var(--line); }
+  .gloss div { padding: 1.55mm 0; border-bottom: .3mm solid var(--line); }
+  .gloss .t { font-weight: 600; padding-right: 3mm; }
+
+  /* flow */
+  .flow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3mm 4mm; margin: 4mm 0 2mm; }
+  .step { position: relative; border: .35mm solid var(--line); border-radius: 2.5mm; padding: 3mm 3mm 2.5mm; background: #fff; }
+  .step .n { font-size: 8pt; color: var(--saffron); font-weight: 700; letter-spacing: .06em; }
+  .step .t { font-family: "Charter", Georgia, serif; font-weight: 700; font-size: 11pt; margin: .5mm 0 .8mm; }
+  .step .d { font-size: 8.8pt; color: var(--soft); line-height: 1.35; }
+  .step.gate { border-color: var(--red); background: var(--red-bg); }
+  .step.side { border-style: dashed; }
+  .arrow-note { font-size: 9pt; color: var(--soft); text-align: center; margin-bottom: 3mm; }
+
+  /* helper cards */
+  .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 3.5mm; align-items: start; }
+  .card { border: .35mm solid var(--line); border-radius: 2.5mm; padding: 3mm 4mm 2.2mm; page-break-inside: avoid; break-inside: avoid; }
+  .card .head { display: flex; align-items: center; gap: 2.5mm; margin-bottom: .4mm; }
+  .card .badge { background: var(--saffron); color: #fff; border-radius: 1.2mm; font-size: 8.5pt; font-weight: 700; padding: .4mm 1.8mm; }
+  .card .name { font-family: "Charter", Georgia, serif; font-weight: 700; font-size: 12pt; }
+  .card .cmd { font-family: "SF Mono", Menlo, monospace; font-size: 8pt; color: var(--soft); margin: 0 0 1.6mm; }
+  .card .row { font-size: 9pt; line-height: 1.42; margin-bottom: 1.4mm; }
+  .card .row .k { display: inline; color: var(--saffron); font-weight: 700; font-size: 7.6pt; text-transform: uppercase; letter-spacing: .06em; margin-right: 1.5mm; }
+  .card .row > div:last-child { display: inline; }
+
+  /* timeline */
+  .timeline { position: relative; margin: 8mm 0 15mm; height: 12mm; }
+  .tl-bar { position: absolute; top: 4mm; left: 0; right: 0; height: 4mm; border-radius: 2mm; background: var(--grey-bg); overflow: hidden; }
+  .tl-seg { position: absolute; top: 0; bottom: 0; }
+  .tl-mark { position: absolute; top: 0; height: 12mm; border-left: .4mm solid var(--ink); }
+  .tl-mark span { position: absolute; top: 13mm; left: -16mm; width: 32mm; text-align: center; font-size: 8.3pt; line-height: 1.25; }
+  .tl-mark.first span { left: 0; text-align: left; }
+  .tl-mark.last span { left: -34mm; width: 33mm; text-align: right; }
+  .tl-mark span b { display: block; font-size: 9.5pt; }
+  .legend { display: flex; gap: 6mm; font-size: 8.8pt; color: var(--soft); margin-top: 1mm; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 4mm; height: 3mm; border-radius: .8mm; vertical-align: -.3mm; margin-right: 1.2mm; }
+
+  /* ladder */
+  .ladder { display: grid; grid-template-columns: 1fr 70mm; gap: 6mm; align-items: center; }
+  .rungs { position: relative; height: 44mm; border-left: .5mm solid var(--line); margin: 4mm 0 0 4mm; }
+  .rung { position: absolute; left: -2mm; right: 0; display: flex; align-items: center; gap: 3mm; }
+  .rung .dot { width: 4mm; height: 4mm; border-radius: 50%; flex: none; }
+  .rung .lbl { font-size: 9.8pt; }
+  .rung .lbl b { font-size: 11pt; }
+  .zone { position: absolute; left: -1mm; width: 1.5mm; border-radius: .7mm; }
+
+  /* odds bar */
+  .odds { display: flex; height: 8mm; border-radius: 1.5mm; overflow: hidden; margin: 2mm 0 1.5mm; font-size: 9pt; color: #fff; font-weight: 600; }
+  .odds div { display: flex; align-items: center; justify-content: center; }
+
+  table { border-collapse: collapse; width: 100%; font-size: 9.3pt; margin: 2mm 0 4mm; }
+  th, td { text-align: left; padding: 1.5mm 2.5mm; border-bottom: .3mm solid var(--line); vertical-align: top; }
+  th { font-size: 8.6pt; text-transform: uppercase; letter-spacing: .05em; color: var(--soft); font-weight: 600; }
+  td.r, th.r { text-align: right; }
+
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 5mm; }
+  .locks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm; margin: 4mm 0; }
+  .lock { border-radius: 2.5mm; padding: 4mm; background: var(--blue-bg); }
+  .lock .big { font-family: "Charter", Georgia, serif; font-size: 22pt; color: var(--blue); font-weight: 700; line-height: 1; }
+  .lock .t { font-weight: 600; margin: 1.5mm 0 1mm; }
+  .lock .d { font-size: 9.3pt; color: var(--soft); }
+
+  .say-list { columns: 2; column-gap: 7mm; }
+  .say-list > div { break-inside: avoid; margin-bottom: 2.4mm; padding-left: 3mm; border-left: .6mm solid var(--saffron); }
+  .say-list .q { font-family: "Charter", Georgia, serif; font-style: italic; color: var(--blue); }
+  .say-list .a { font-size: 8.8pt; color: var(--soft); }
+
+  .check { list-style: none; padding-left: 0; }
+  .check li { padding-left: 7mm; position: relative; }
+  .check li:before { content: ""; position: absolute; left: 0; top: 1mm; width: 3.4mm; height: 3.4mm; border: .4mm solid var(--soft); border-radius: .8mm; }
+  .small { font-size: 9pt; color: var(--soft); }
+</style>
+</head>
+<body>
+
+<!-- ============ COVER ============ -->
+<div class="cover">
+  <div class="top">
+    <div class="kicker">A plain-English guide</div>
+    <h1>The India Trader Skill</h1>
+    <div class="sub">How to use Claude as a careful assistant for intraday trading on Indian shares (NSE), share and index options, and commodities (MCX), explained without the jargon.</div>
+    <div class="chips">
+      <span class="chip">11 helpers</span><span class="chip">NSE shares</span><span class="chip">NSE options (buying only)</span><span class="chip">MCX commodities</span><span class="chip">Times in your own zone</span>
+      <span class="chip">Paper trading by default</span><span class="chip">Nothing happens without your “yes”</span>
+    </div>
+  </div>
+  <div class="foot">
+    Version 1.1 · December 2026 · github.com/Mannat-Makwana/india-trader-skill<br>
+    Adapted from Jake Schincariol’s Day Trader skill (MIT licence). This guide is education, not financial advice.
+  </div>
+</div>
+
+<!-- ============ 1. WHAT IS IT ============ -->
+<section>
+  <h2><span class="num">Part 1</span>What is this, in one page?</h2>
+  <p class="lead">It is a set of eleven “helpers” that you talk to inside Claude. Each helper does one job in a trading day, the way a small team would, and passes its work to the next.</p>
+
+  <p>Think of it like a careful co-pilot for <b>intraday trading</b>, which means buying something and selling it <b>the same day</b>. One helper finds shares and commodities that are moving in an interesting way. Another reads the news. Another tells you the exact moment a setup “triggers”. Another decides, <i>before</i> you buy, where you will get out if you are wrong and where you will take profit. Another works out how many shares you can buy without risking more than you agreed to. And a strict one checks every order against your rules before anything can be sent.</p>
+
+  <p>You don’t need to learn commands. You just ask Claude in normal words, for example <span class="say">“scan the market”</span>, <span class="say">“any news on Reliance?”</span>, <span class="say">“how many shares should I buy?”</span>. Claude picks the right helper, runs it, and explains the answer.</p>
+
+  <div class="two">
+    <div class="box tip keep">
+      <h4>What it is good at</h4>
+      <ul>
+        <li>Being disciplined: it sets the stop-loss <i>before</i> you enter, every time.</li>
+        <li>Keeping each loss small and known in advance, in rupees.</li>
+        <li>Showing you honest odds from the recent past, including when a trade is just a coin flip.</li>
+        <li>Saying “no” when an order breaks your own rules.</li>
+      </ul>
+    </div>
+    <div class="box warn keep">
+      <h4>What it is not</h4>
+      <ul>
+        <li>Not a money-making machine, and not a tip service. It never says “buy this”.</li>
+        <li>Not financial advice, and not SEBI-registered research.</li>
+        <li>Not a live trading terminal: its free prices can be a minute behind, and an option’s price is its last trade, not a live quote.</li>
+        <li>Not able to place a real order on its own. Ever.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="box note keep">
+    <h4>Please read this first</h4>
+    <p>SEBI’s own study found that about <b>7 in 10 individual intraday traders in the equity cash market lost money</b> in FY2022-23. These tools help you lose <i>less</i> when you are wrong and stay disciplined. They do not change those odds by themselves. Start with <b>paper trading</b> (pretend money), which is the default, and only ever trade money you can afford to lose.</p>
+  </div>
+
+  <h3>What you can trade with it</h3>
+  <table class="keep">
+    <tr><th>Market</th><th>What</th><th>Hours (India time)</th></tr>
+    <tr><td><b>NSE</b> (National Stock Exchange)</td><td>About 2,800 company shares, like Reliance, TCS, HDFC Bank, Infosys</td><td>9:15 am to 3:30 pm, Monday to Friday</td></tr>
+    <tr><td><b>NSE options</b></td><td>Calls and puts on about 200 big shares and on indices like NIFTY. <b>Buying only</b>; off until you turn it on</td><td>9:15 am to 3:30 pm, Monday to Friday</td></tr>
+    <tr><td><b>MCX</b> (Multi Commodity Exchange)</td><td>Futures on crude oil, natural gas, gold, silver, copper, zinc, aluminium, lead, nickel, and their “mini” versions</td><td>9:00 am to 11:30 pm (11:55 pm in the Indian winter, when the US clocks go back)</td></tr>
+  </table>
+  <p class="small">You only ever buy first, then sell. Options stay off until you switch them on; selling (“writing”) options is never allowed.</p>
+</section>
+
+<!-- ============ 2. WORDS ============ -->
+<section>
+  <h2><span class="num">Part 2</span>Words you will see</h2>
+  <p class="lead">Every trading word the helpers use, in plain language. Skim it now and come back when you need it.</p>
+  <div class="gloss">
+    <div class="t">Intraday</div><div>Buying and selling on the same day. Nothing is held overnight, so a bad news story at night can’t hurt you.</div>
+    <div class="t">Candle (or bar)</div><div>A summary of the price over a short time, usually 5 minutes: where it started, its highest point, its lowest point, and where it ended (the <b>close</b>).</div>
+    <div class="t">Opening range</div><div>The highest and lowest price in the <b>first 15 minutes</b> of the day. For NSE that is 9:15 to 9:30 am.</div>
+    <div class="t">Breakout</div><div>When a 5-minute candle <b>closes</b> above the top of the opening range. Just poking above it for a moment does not count; the candle has to finish above it.</div>
+    <div class="t">Entry</div><div>The price at which you buy.</div>
+    <div class="t">Stop-loss (stop)</div><div>The price at which you admit the trade is wrong and sell, to keep the loss small. It is decided <b>before</b> you buy.</div>
+    <div class="t">Target</div><div>The price at which you take your profit and sell.</div>
+    <div class="t">R (risk)</div><div>The gap between your entry and your stop. If you buy at ₹100 with a stop at ₹98, R is ₹2. A <b>2R target</b> is twice that gap above the entry: ₹104.</div>
+    <div class="t">Reward : risk</div><div>How much you aim to make compared with how much you risk. 2R means you aim for ₹2 for every ₹1 you risk.</div>
+    <div class="t">Max loss per trade</div><div>The most you are willing to lose on one trade, in rupees, including charges. For example ₹500. The helpers size every trade so a stop-out costs about this much, not more.</div>
+    <div class="t">Futures, lot, contract</div><div>Commodities on MCX are traded as monthly <b>contracts</b> in fixed bundles called <b>lots</b>. One crude oil lot gains or loses <b>₹100 for every ₹1</b> move in the price. Contracts expire each month, so the helpers move you to next month’s contract a few days before expiry.</div>
+    <div class="t">Margin</div><div>For commodities you don’t pay the full value, just a deposit called margin (roughly 10 to 20%). The real figure changes daily; the helpers only estimate it.</div>
+    <div class="t">Tick</div><div>The smallest price step allowed. Many shares move in steps of 5 or 10 paise; crude oil moves in ₹1 steps. All prices are rounded to a valid tick.</div>
+    <div class="t">MIS</div><div>Zerodha’s intraday order type. If you are still holding at about 3:20 pm, Zerodha closes it for you (and charges for it). The helpers aim to have you out by 3:10.</div>
+    <div class="t">Flat by</div><div>The time by which you must have sold, win or lose. NSE: 3:10 pm. MCX: 30 minutes before it closes.</div>
+    <div class="t">Charges</div><div>Brokerage, STT/CTT (a government tax), exchange fees, SEBI fee, stamp duty and GST. Small, but on small trades they matter, so they are counted inside your max loss.</div>
+    <div class="t">Paper trading</div><div>Pretend trading with pretend money. Everything works the same, but no order reaches a broker. This is the default.</div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="num">Part 2, continued</span>Option words</h2>
+  <p class="lead">Only needed if you trade options. Options are trickier than shares, so read these slowly.</p>
+  <div class="gloss">
+    <div class="t">Option</div><div>A contract that gives you the <b>right</b> (not the duty) to buy or sell a share or index at a fixed price, until a fixed date. You pay for that right up front.</div>
+    <div class="t">Call (CE)</div><div>An option that gains when the price goes <b>up</b>. You would buy a call after a breakout.</div>
+    <div class="t">Put (PE)</div><div>An option that gains when the price goes <b>down</b>. You would buy a put after a “breakdown”, when a candle closes below the opening range.</div>
+    <div class="t">Strike</div><div>The fixed price written into the option, e.g. the 1,280 in “Reliance 1280 CE”. <b>At the money</b> means the strike nearest today’s price.</div>
+    <div class="t">Premium</div><div>The price of the option, per share. It moves all day, like a share price.</div>
+    <div class="t">Lot size</div><div>Options come in fixed bundles set by NSE: Reliance 500 shares, NIFTY 65, BANKNIFTY 30. You pay <b>premium × lot size</b>, in full. That whole amount is the most one lot can lose.</div>
+    <div class="t">Expiry</div><div>The last day the option exists, at 3:30 pm. Share options expire monthly; NIFTY also has weekly ones. After expiry an option is worth only what it is “in the money”, often nothing.</div>
+    <div class="t">Time decay (theta)</div><div>An option loses a little value every day just from time passing, faster near expiry. Waiting costs money, even if the price does not move.</div>
+    <div class="t">Delta</div><div>How much the premium moves for a ₹1 move in the share. At the money it is about 0.5: the premium moves about 50 paise per rupee.</div>
+    <div class="t">Volatility (IV)</div><div>How much the market expects the price to swing. Higher volatility makes options dearer. If it drops, the premium can fall even when the share moves your way.</div>
+    <div class="t">Open interest (OI)</div><div>How many contracts are still open. Low open interest usually means few buyers and sellers, so you lose a little on the way in and out.</div>
+    <div class="t">Writing</div><div>Selling an option you don’t own. The loss has no limit. These helpers <b>never</b> do it.</div>
+  </div>
+  <div class="box warn keep" style="margin-top:5mm">
+    <h4>The hard truth about options</h4>
+    <p>SEBI found that <b>91% of individual F&amp;O traders lost money in FY25</b> (87.7% in FY26), most of it in options. Buying options feels safe because the loss is capped, but time decay works against the buyer every single day. Learn on paper first.</p>
+  </div>
+</section>
+
+<!-- ============ 3. BIG PICTURE ============ -->
+<section>
+  <h2><span class="num">Part 3</span>The big picture: one trade, eleven helpers</h2>
+  <p class="lead">A trade goes through the helpers in order, like an assembly line. Each one writes its result into a small file that the next one reads, so you never have to copy numbers by hand.</p>
+
+  <div class="flow">
+    <div class="step"><div class="n">1 · FIND</div><div class="t">Scanner</div><div class="d">Searches the whole market for setups.</div></div>
+    <div class="step"><div class="n">2 · CHECK</div><div class="t">News</div><div class="d">What’s being said about it right now?</div></div>
+    <div class="step"><div class="n">3 · WAIT</div><div class="t">Entry Timer</div><div class="d">Calls the exact moment it breaks out.</div></div>
+    <div class="step"><div class="n">4 · PLAN</div><div class="t">Exit Planner</div><div class="d">Sets the stop and the target first.</div></div>
+    <div class="step"><div class="n">5 · TEST</div><div class="t">Time Machine</div><div class="d">Replays the trade 10,000 times for honest odds.</div></div>
+    <div class="step"><div class="n">6 · SIZE</div><div class="t">Budget Manager</div><div class="d">How many shares or lots fit your limits.</div></div>
+    <div class="step gate"><div class="n">7 · GATE</div><div class="t">Risk Manager</div><div class="d">PASS or BLOCK against your rules.</div></div>
+    <div class="step gate"><div class="n">8 · ACT</div><div class="t">Order Executor</div><div class="d">Only with your “yes”. Paper by default.</div></div>
+  </div>
+  <div class="flow" style="grid-template-columns: 1fr 1fr 1fr;">
+    <div class="step side"><div class="n">ALONGSIDE</div><div class="t">Price Alerts</div><div class="d">Watches your stop, your target and the clock once you are in a trade, and answers “is the market open?”.</div></div>
+    <div class="step side"><div class="n">ANY TIME</div><div class="t">Earnings Analyst</div><div class="d">Explains a company’s recent quarterly results: sales, profit, margins, and the change from a year ago.</div></div>
+    <div class="step side"><div class="n">FOR OPTIONS</div><div class="t">Options Desk</div><div class="d">Shows the strikes, expiries and lot sizes, and explains what an option costs and how it moves.</div></div>
+  </div>
+  <p class="arrow-note">Read left to right, top to bottom. The two red boxes are the safety gates.</p>
+
+  <h3>The shape of an NSE trading day</h3>
+  <div class="timeline keep">
+    <div class="tl-bar">
+      <div class="tl-seg" style="left:0;width:20%;background:#e9c9a4"></div>
+      <div class="tl-seg" style="left:20%;width:38%;background:#9fd0b5"></div>
+      <div class="tl-seg" style="left:58%;width:18%;background:#c9d3de"></div>
+      <div class="tl-seg" style="left:76%;width:24%;background:#e8b2ab"></div>
+    </div>
+    <div class="tl-mark first" style="left:0"><span><b>9:15 am</b>Market opens</span></div>
+    <div class="tl-mark" style="left:20%"><span><b>9:30 am</b>Opening range set</span></div>
+    <div class="tl-mark" style="left:58%"><span><b>2:45 pm</b>Last new entry</span></div>
+    <div class="tl-mark" style="left:76%"><span><b>3:10 pm</b>Be out (flat by)</span></div>
+    <div class="tl-mark last" style="left:100%"><span><b>3:30 pm</b>Market closes</span></div>
+  </div>
+  <div class="legend">
+    <span><i style="background:#e9c9a4"></i>Range forming: watch only</span>
+    <span><i style="background:#9fd0b5"></i>New trades allowed</span>
+    <span><i style="background:#c9d3de"></i>Manage open trades</span>
+    <span><i style="background:#e8b2ab"></i>All closed out</span>
+  </div>
+  <p class="small" style="margin-top:3mm">Not drawn to scale. All these times are settings you can change. MCX works the same way: no entries in its first 15 minutes or its last hour, and out 30 minutes before it closes.</p>
+</section>
+
+<!-- ============ 4. THE HELPERS ============ -->
+<section>
+  <h2><span class="num">Part 4</span>The eleven helpers, one by one</h2>
+  <p class="lead">For each helper: what it does, when to use it, what to say to Claude, and what you get back. The name in grey is the shortcut you can type instead.</p>
+
+  <div class="cards">
+  <div class="card">
+    <div class="head"><span class="badge">1</span><span class="name">Chart Scanner</span></div><div class="cmd">/india-scanner</div>
+    <div class="row"><div class="k">What</div><div>Looks through about 2,800 NSE shares and the main MCX commodities (or only the ~200 shares and indices that have options) and lists the ones matching a pattern. Before the market opens it looks at daily prices (e.g. “closed at a 20-day high”). After 9:35 am it lists which broke above their opening range, or, for option names, below it.</div></div>
+    <div class="row"><div class="k">Say</div><div><span class="say">“Scan the market.”</span> · <span class="say">“What’s breaking out?”</span> · <span class="say">“Scan commodities.”</span></div></div>
+    <div class="row"><div class="k">You get</div><div>A short watchlist, most-traded first. A match means “this chart fits a rule”, never “buy this”.</div></div>
+  </div>
+
+  <div class="card">
+    <div class="head"><span class="badge">2</span><span class="name">News Monitor</span></div><div class="cmd">/india-news</div>
+    <div class="row"><div class="k">What</div><div>Pulls the latest headlines (Google News, India edition) for each name and labels them: results, analyst view, dividend or bonus, SEBI/RBI action, management change, big-picture news like RBI policy or OPEC. It also shows how far the price has moved since yesterday. It only shows headlines you haven’t seen.</div></div>
+    <div class="row"><div class="k">Say</div><div><span class="say">“Any news on Reliance?”</span> · <span class="say">“Why is crude up?”</span> · <span class="say">“Morning briefing on my watchlist.”</span></div></div>
+    <div class="row"><div class="k">Why</div><div>A results day or a SEBI order can move a share far more than any chart pattern. A headline is a lead, not a fact: open the article before acting.</div></div>
+  </div>
+
+  <div class="card">
+    <div class="head"><span class="badge">3</span><span class="name">Entry Timer</span></div><div class="cmd">/india-entry</div>
+    <div class="row"><div class="k">What</div><div>Watches shares or commodities candle by candle, several at once, on 1- and 5-minute candles, and tells you the moment a candle <b>closes</b> above the opening range (or a price you choose). It pings your computer with a sound when it triggers. For options it picks the call (or put) to buy at that moment.</div></div>
+    <div class="row"><div class="k">Say</div><div><span class="say">“Watch crude, gold and silver.”</span> · <span class="say">“Buy a call when NIFTY breaks out.”</span></div></div>
+    <div class="row"><div class="k">Note</div><div>It never buys. It only tells you the moment, then hands over to the Exit Planner.</div></div>
+  </div>
+
+  <div class="card">
+    <div class="head"><span class="badge">4</span><span class="name">Exit Planner</span></div><div class="cmd">/india-exit</div>
+    <div class="row"><div class="k">What</div><div>Decides how the trade ends <b>before</b> it starts. The stop goes at the middle of the opening range by default; the target at 2R. For an option it sets them on the share and works out the matching premiums. It refuses silly plans, e.g. a stop so close that normal wiggles would hit it.</div></div>
+    <div class="row"><div class="k">Say</div><div><span class="say">“Set my stop and target.”</span> · <span class="say">“Use the range low as my stop and a 1R target.”</span></div></div>
+    <div class="row"><div class="k">You get</div><div>Entry, stop, target, risk per share (or per lot), and your flat-by time.</div></div>
+  </div>
+
+  <div class="card">
+    <div class="head"><span class="badge">5</span><span class="name">Time Machine</span></div><div class="cmd">/india-timemachine</div>
+    <div class="row"><div class="k">What</div><div>Plays out the rest of today 10,000 times, using how this exact share actually moved over the last 60 days. It counts how often the target came first, the stop came first, or neither by 3:10. Then it checks every real day in those 60 days when the same setup happened.</div></div>
+    <div class="row"><div class="k">Say</div><div><span class="say">“Run the time machine.”</span> · <span class="say">“What are the odds on this trade?”</span></div></div>
+    <div class="row"><div class="k">You get</div><div>One honest verdict, e.g. “close to a coin flip” or “leans toward the stop”. It is a simulation from recent history, not a prediction.</div></div>
+  </div>
+  <div class="card">
+    <div class="head"><span class="badge">6</span><span class="name">Budget Manager</span></div><div class="cmd">/india-budget</div>
+    <div class="row"><div class="k">What</div><div>Works out how many shares (or lots) to buy so that, if the stop is hit, you lose about your max loss per trade <b>including charges</b> and never more. It also respects your capital, your biggest-position limit and your cash. If even one lot is too risky, it says so.</div></div>
+    <div class="row"><div class="k">Say</div><div><span class="say">“How many shares should I buy?”</span> · <span class="say">“I have 1 lakh and only want to risk ₹500 a trade.”</span></div></div>
+    <div class="row"><div class="k">You get</div><div>One proposed order, written in Zerodha’s format. Nothing is placed.</div></div>
+  </div>
+
+  </div>
+</section>
+
+<section>
+  <h2><span class="num">Part 4, continued</span>The safety and support helpers</h2>
+  <p class="lead">The last five: the gatekeeper, the one that acts on your “yes”, the watcher, the analyst, and the options desk.</p>
+  <div class="cards">
+  <div class="card">
+    <div class="head"><span class="badge">7</span><span class="name">Risk Manager</span></div><div class="cmd">/india-risk</div>
+    <div class="row"><div class="k">What</div><div>The strict gatekeeper. It checks the order against every rule you set: is there a stop? Is the loss within your limit? Have you already hit your trades or losses for the day? Is it too early or too late? Is the market even open today (weekend, holiday)? Is it a duplicate?</div></div>
+    <div class="row"><div class="k">Say</div><div><span class="say">“Check my order.”</span> · <span class="say">“Can I take this trade?”</span> · <span class="say">“How much have I risked today?”</span></div></div>
+    <div class="row"><div class="k">You get</div><div><b style="color:var(--green)">PASS</b> or <b style="color:var(--red)">BLOCK</b> with the reason. A BLOCK can’t be talked around. Selling to get out of a trade is never blocked.</div></div>
+  </div>
+
+  <div class="card">
+    <div class="head"><span class="badge">8</span><span class="name">Order Executor</span></div><div class="cmd">/india-broker</div>
+    <div class="row"><div class="k">What</div><div>Shows the order as a plain “ticket” and asks <b>“Place this order? Reply yes or no.”</b> In paper mode it records a pretend fill. In live mode it sends the order to Zerodha Kite, but only after three separate locks (see Part 9). It also prepares the “sell everything” ticket when it’s time to get out.</div></div>
+    <div class="row"><div class="k">Say</div><div><span class="say">“Place the order.”</span> · <span class="say">“Paper trade it.”</span> · <span class="say">“Get me out of Reliance.”</span></div></div>
+  </div>
+
+  <div class="card">
+    <div class="head"><span class="badge">9</span><span class="name">Price Alerts</span></div><div class="cmd">/india-alerts</div>
+    <div class="row"><div class="k">What</div><div>Turns your plan into three alerts in one go: stop hit, target hit, and “time to be out”. You can add your own: a price, a % move, a time, or the opening bell. Each rings once. It also answers “is the market open?”.</div></div>
+    <div class="row"><div class="k">Say</div><div><span class="say">“Watch my trade.”</span> · <span class="say">“Tell me if crude falls below 7,050.”</span> · <span class="say">“Is MCX open?”</span></div></div>
+  </div>
+
+  <div class="card">
+    <div class="head"><span class="badge">10</span><span class="name">Earnings Analyst</span></div><div class="cmd">/india-analyst</div>
+    <div class="row"><div class="k">What</div><div>Shows a company’s last few quarters in one table: sales, operating profit, net profit, margins, and the change from the same quarter a year earlier. A quarter missing from the free data is shown as missing, never guessed. You can also paste a results press release and ask for a summary.</div></div>
+    <div class="row"><div class="k">Say</div><div><span class="say">“How were TCS’s results?”</span> · <span class="say">“Is Reliance’s revenue growing?”</span></div></div>
+  </div>
+
+  <div class="card">
+    <div class="head"><span class="badge">11</span><span class="name">Options Desk</span></div><div class="cmd">/india-options</div>
+    <div class="row"><div class="k">What</div><div>Lists the expiries and lot size, shows the strikes around today’s price with their premiums, and explains one option in plain numbers: what a lot costs, how much it loses a day to time decay, and where it breaks even. It only reads; it never buys.</div></div>
+    <div class="row"><div class="k">Say</div><div><span class="say">“Show me the NIFTY option chain.”</span> · <span class="say">“What does Reliance 1280 CE cost?”</span></div></div>
+  </div>
+  </div>
+  <div class="box tip keep" style="margin-top:4mm"><h4>You rarely need to name a helper</h4><p>Just describe what you want. Say <span class="say">“I like Reliance today, what should I do?”</span> and Claude walks you through news, entry, exit plan, odds, size and risk check, and only then shows the ticket for your yes or no.</p></div>
+</section>
+
+<!-- ============ 5. WORKED EXAMPLE ============ -->
+<section>
+  <h2><span class="num">Part 5</span>A real day, start to finish</h2>
+  <p class="lead">Reliance Industries on Friday, 11 December 2026, using real price data, in paper mode, with ₹1,00,000 of pretend capital and a ₹500 max loss per trade.</p>
+
+  <h3>9:15 to 9:40: the range, then the breakout</h3>
+  <p>In the first 15 minutes Reliance trades between <b>₹1,269.00</b> and <b>₹1,283.90</b>; the helpers only watch. Then the 9:35 candle closes at <b>₹1,284.10</b>, just above the top. The Entry Timer says <b>TRIGGERED</b> at 9:40. (At 9:37, with that candle still forming, it correctly said “waiting”.)</p>
+
+  <h3>9:41: plan the exit before buying</h3>
+  <div class="ladder keep">
+    <div class="rungs">
+      <div class="zone" style="top:2mm;height:14mm;background:var(--green)"></div>
+      <div class="zone" style="top:16mm;height:7mm;background:var(--red)"></div>
+      <div class="rung" style="top:0"><span class="dot" style="background:var(--green)"></span><span class="lbl"><b>Target ₹1,299.50</b> &nbsp;take profit here (2R: twice the risk)</span></div>
+      <div class="rung" style="top:14mm"><span class="dot" style="background:var(--ink)"></span><span class="lbl"><b>Entry ₹1,284.10</b> &nbsp;buy here</span></div>
+      <div class="rung" style="top:21mm"><span class="dot" style="background:var(--red)"></span><span class="lbl"><b>Stop ₹1,276.40</b> &nbsp;get out if it falls here</span></div>
+      <div class="rung" style="top:31mm"><span class="dot" style="background:var(--line)"></span><span class="lbl" style="color:var(--soft)">Range low ₹1,269.00</span></div>
+      <div class="rung" style="top:40mm"><span class="dot" style="background:var(--line)"></span><span class="lbl" style="color:var(--soft)">Flat by 3:10 pm, win or lose</span></div>
+    </div>
+    <div class="box plain" style="margin:0">
+      <p><b>Risk:</b> ₹7.70 per share (entry minus stop).</p>
+      <p><b>Reward:</b> ₹15.40 per share (2 × 7.70).</p>
+      <p style="margin:0">The stop is the middle of the opening range, rounded down to a valid price step.</p>
+    </div>
+  </div>
+
+  <h3>The Time Machine’s honest odds</h3>
+  <div class="odds keep">
+    <div style="width:22.6%;background:var(--green)">22.6% target</div>
+    <div style="width:63.3%;background:var(--red)">63.3% stop first</div>
+    <div style="width:14.1%;background:#8a96a3">14.1%</div>
+  </div>
+  <p class="small">Out of 10,000 replays, the target was reached first 22.6% of the time, the stop 63.3%, and neither by 3:10 in 14.1% (grey). On the 22 real days in the last 60 when the same setup fired: 4 hit the target, 11 hit the stop, 7 neither.</p>
+  <p>A 2R trade only needs to win about 1 time in 3 to break even. Here it won about 1 time in 4, so the verdict was: <b>“Leans toward the stop.”</b> A sensible trader might skip it. We carried on to show the rest of the flow.</p>
+
+  <h3>Size, check, approve</h3>
+  <table class="keep">
+    <tr><th>Helper</th><th>Result</th></tr>
+    <tr><td>Budget Manager</td><td><b>55 shares</b> = ₹70,625.50. If stopped out: ₹423.50 loss + about ₹72.14 charges = <b>₹495.64</b>, just under the ₹500 limit.</td></tr>
+    <tr><td>Risk Manager</td><td><b style="color:var(--green)">PASS</b> at 9:41. (Had you tried at 9:25, it would have been <b style="color:var(--red)">BLOCKED</b>: too early.)</td></tr>
+    <tr><td>Order Executor</td><td>Shows the ticket. Replies like “sure”, “ok”, “yes to all” or “yes, but wait” are <b>not</b> accepted. A plain “yes” is. Paper fill recorded.</td></tr>
+    <tr><td>Price Alerts</td><td>At <b>10:50</b> the price dipped to ₹1,274.40: <b>STOP</b> alert. The trade closed for about a ₹496 loss in pretend money, exactly the amount agreed in advance.</td></tr>
+  </table>
+
+  <div class="box tip keep">
+    <h4>The lesson</h4>
+    <p>The Time Machine said the odds leaned toward the stop, and the stop was hit. The system didn’t make money here, but it did its real job: the loss was <b>small, planned, and known before buying</b>. Good trading is mostly about surviving the losing days.</p>
+  </div>
+</section>
+
+<!-- ============ 6. COMMODITIES ============ -->
+<section>
+  <h2><span class="num">Part 6</span>Trading commodities on MCX</h2>
+  <p class="lead">Everything works the same way, with a few differences the helpers handle for you.</p>
+
+  <h3>1. You trade in lots, not single units</h3>
+  <p>Each commodity contract has a fixed size. What matters is how many rupees one lot gains or loses when the price moves by ₹1:</p>
+  <table class="keep">
+    <tr><th>Commodity</th><th>Price quoted per</th><th class="r">₹ per lot per ₹1 move</th></tr>
+    <tr><td>Crude oil (CRUDEOIL)</td><td>barrel</td><td class="r">₹100</td></tr>
+    <tr><td>Crude oil mini (CRUDEOILM)</td><td>barrel</td><td class="r">₹10</td></tr>
+    <tr><td>Natural gas (NATURALGAS)</td><td>mmBtu</td><td class="r">₹1,250</td></tr>
+    <tr><td>Gold (GOLD) / Gold mini (GOLDM)</td><td>10 grams</td><td class="r">₹100 / ₹10</td></tr>
+    <tr><td>Silver mini (SILVERM)</td><td>kilogram</td><td class="r">₹5</td></tr>
+  </table>
+  <p class="small">The helpers read these numbers from the official contract list every day, so you never need to remember them.</p>
+
+  <div class="box note keep">
+    <h4>Example: why the mini contracts matter for small accounts</h4>
+    <p>On 15 December, a crude oil breakout had a stop 16 rupees below the entry. One full CRUDEOIL lot would risk 16 × ₹100 = <b>₹1,600</b>, more than three times a ₹500 limit, so the Budget Manager <b>refused</b> it. With CRUDEOILM (one-tenth the size), it suggested <b>2 lots</b>, risking about ₹392 including charges.</p>
+  </div>
+
+  <h3>2. Contracts expire every month</h3>
+  <p>The helpers automatically pick the current month’s contract and switch to next month’s 3 days before expiry, when trading gets thin and odd. They always tell you which contract they picked, e.g. “CRUDEOIL Jan 2027”.</p>
+
+  <h3>3. Long hours, and the evening matters</h3>
+  <p>MCX trades until 11:30 pm (11:55 pm in winter). Many big moves happen in the evening, when US markets open and US data (oil stocks, jobs numbers) comes out. On some NSE holidays, MCX opens only for the evening session from 5 pm, and the helpers know this. You can also start your “opening range” at a later time for an evening trade, or simply at <b>the US open</b> of that commodity: say <span class="say">“use the US open”</span>. That is 6:30 pm India time for crude in the US summer and 7:30 pm in winter, when US clocks go back. The helpers work out which.</p>
+
+  <h3>4. Margin is only an estimate</h3>
+  <p>For commodities the Budget Manager estimates margin at about 15% of the contract value. The real number changes daily, so check Zerodha’s margin calculator before trading live.</p>
+</section>
+
+<!-- ============ OPTIONS ============ -->
+<section>
+  <h2><span class="num">Part 7</span>Buying options, step by step</h2>
+  <p class="lead">The same careful steps as a share trade. The share (or index) gives the signal; the option is what you buy.</p>
+
+  <h3>The same Reliance morning, with a call instead of shares</h3>
+  <p>Ask <span class="say">“buy a call when Reliance breaks out”</span>. At 9:40, when the candle closes above the range, the Entry Timer picks the <b>at-the-money</b> call of the nearest monthly expiry: <b>RELIANCE 1280 CE, 29 December</b>, lot 500. Its last trade in that same candle was <b>₹32.95</b>.</p>
+  <table class="keep">
+    <tr><th>What</th><th class="r">Number</th><th>In plain words</th></tr>
+    <tr><td>One lot costs</td><td class="r">₹16,475</td><td>500 × ₹32.95, paid in full. The most this lot can ever lose.</td></tr>
+    <tr><td>Stop / target on the premium</td><td class="r">₹28.80 / ₹42.15</td><td>What the call should be worth if Reliance falls to its stop (₹1,276.40) or reaches its target (₹1,299.50).</td></tr>
+    <tr><td>Risk at the stop</td><td class="r">₹2,075 a lot</td><td>₹4.15 × 500, plus about ₹86 of charges.</td></tr>
+    <tr><td>Time decay</td><td class="r">about ₹450 a day</td><td>What one lot loses each day from waiting alone.</td></tr>
+    <tr><td>Break-even at expiry</td><td class="r">₹1,312.95</td><td>Strike + premium. Reliance must be above this on 29 Dec just to get your money back.</td></tr>
+  </table>
+  <p>With the starting ₹500 max loss per trade, the Budget Manager <b>refuses even one lot</b>: options on big shares need bigger limits. Raise the limit only if you truly accept losing that much.</p>
+
+  <h3>The extra safety rules for options</h3>
+  <div class="two">
+    <ul>
+      <li><b>Off by default.</b> The Risk Manager blocks every option until you set “allow options” yourself.</li>
+      <li><b>Buying only.</b> Selling an option you don’t own is blocked, always.</li>
+      <li><b>Never on expiry day</b>, and never a tiny premium under ₹2.</li>
+    </ul>
+    <ul>
+      <li><b>Limit orders only.</b> Zerodha blocks market orders on share options, so the order sits a little above the last price.</li>
+      <li><b>Thin options are refused.</b> No trade today means no entry.</li>
+      <li><b>Puts</b> wait for a candle to close <i>below</i> the range.</li>
+    </ul>
+  </div>
+  <div class="box note keep">
+    <h4>Why the stop can come early</h4>
+    <p>An option’s price falls with time and when the market calms down, not just when the share falls. So the stop on the premium can be hit even if Reliance never reaches ₹1,276.40. The Time Machine includes time decay in its replays for this reason.</p>
+  </div>
+</section>
+
+<!-- ============ WATCHING ============ -->
+<section>
+  <h2><span class="num">Part 8</span>Your time zone, several watches, and alerts</h2>
+  <p class="lead">Three things that make the helpers easier to live with, wherever you are.</p>
+
+  <h3>See times in your own zone</h3>
+  <p>The markets run on India time. If you live elsewhere, say <span class="say">“show times in EAT”</span> (or Dubai, London, any zone). From then on every time reads like <b>3:55 pm EAT / 6:25 pm IST</b>: yours first, India’s after the slash. East Africa Time is India time minus 2½ hours.</p>
+  <table class="keep">
+    <tr><th>Moment</th><th class="r">India (IST)</th><th class="r">East Africa (EAT)</th></tr>
+    <tr><td>NSE opens / opening range set</td><td class="r">9:15 / 9:30 am</td><td class="r">6:45 / 7:00 am</td></tr>
+    <tr><td>NSE: last entry / be out</td><td class="r">2:45 / 3:10 pm</td><td class="r">12:15 / 12:40 pm</td></tr>
+    <tr><td>Crude’s US open (winter)</td><td class="r">7:30 pm</td><td class="r">5:00 pm</td></tr>
+    <tr><td>MCX last entry / be out (winter)</td><td class="r">10:55 / 11:25 pm</td><td class="r">8:25 / 8:55 pm</td></tr>
+  </table>
+
+  <h3>Watch several at once</h3>
+  <p>Say <span class="say">“watch crude mini, gold mini and silver mini on 1- and 5-minute candles”</span>. One watcher checks all of them every minute. The 1-minute candles signal sooner but give more false alarms; the 5-minute ones are slower but steadier. When one triggers, Claude tells you which, and saves it, so <span class="say">“plan the exit for gold”</span> picks the right one. The rest can keep being watched.</p>
+
+  <h3>A ping when it matters</h3>
+  <p>When a watch triggers or an alert rings, your computer shows a notification with a sound, as well as the message in the chat. You can switch the sound off in your settings.</p>
+  <div class="box warn keep">
+    <h4>Keep the computer awake</h4>
+    <p>A sleeping laptop can’t watch anything. For evening commodity watches, keep it plugged in with the lid open. If the internet drops for a minute, the watcher simply tries again at the next candle.</p>
+  </div>
+</section>
+
+<!-- ============ 7. RULES & SAFETY ============ -->
+<section>
+  <h2><span class="num">Part 9</span>Your rules and the safety locks</h2>
+  <p class="lead">You set your rules once. After that, every trade has to fit inside them.</p>
+
+  <h3>Your rules (the starting settings)</h3>
+  <p>The first time you size a trade, Claude asks you for these in plain words and saves them. Change any of them whenever you like by asking Claude.</p>
+  <table class="keep">
+    <tr><th>Rule</th><th class="r">Starts at</th><th>In plain words</th></tr>
+    <tr><td>Capital</td><td class="r">₹1,00,000</td><td>The money set aside for this. Only money you can afford to lose.</td></tr>
+    <tr><td>Max loss per trade</td><td class="r">₹500</td><td>The most one trade can cost, charges included.</td></tr>
+    <tr><td>Max loss per day</td><td class="r">₹1,500</td><td>Stop trading for the day once your trades could lose this much.</td></tr>
+    <tr><td>Trades per day</td><td class="r">3</td><td>Prevents “revenge trading” after a loss.</td></tr>
+    <tr><td>Biggest position</td><td class="r">75%</td><td>Never put more than this share of your capital into one trade.</td></tr>
+    <tr><td>Cash kept aside</td><td class="r">10%</td><td>Always left untouched.</td></tr>
+    <tr><td>Minimum reward : risk</td><td class="r">1.0</td><td>Don’t take trades that aim to make less than they risk.</td></tr>
+    <tr><td>Entry window (NSE)</td><td class="r">9:30 to 2:45</td><td>No new trades outside this time.</td></tr>
+    <tr><td>Options allowed</td><td class="r">Off</td><td>Only <i>you</i> can switch them on. Even then: buying only, never on expiry day.</td></tr>
+    <tr><td>Your time zone</td><td class="r">India</td><td>Set it to yours (e.g. EAT) to see both times.</td></tr>
+    <tr><td>Paper mode</td><td class="r">On</td><td>Pretend money until <i>you</i> switch it off.</td></tr>
+  </table>
+
+  <h3>The three locks on every real order</h3>
+  <p>Even after you switch on live trading, a real order can only be sent when <b>all three</b> of these happen, every single time:</p>
+  <div class="locks keep">
+    <div class="lock"><div class="big">1</div><div class="t">The Risk Manager said PASS</div><div class="d">For that exact order, today. Change the quantity by even one share and it must be checked again.</div></div>
+    <div class="lock"><div class="big">2</div><div class="t">You typed “yes”</div><div class="d">For that one ticket. “Sure”, “ok”, “go ahead” and “yes to all” don’t count. (“Haan” does.)</div></div>
+    <div class="lock"><div class="big">3</div><div class="t">You clicked “Allow once”</div><div class="d">On Claude’s own permission pop-up, which appears for each order sent to Zerodha.</div></div>
+  </div>
+  <p>There is no “approve everything” button, and nothing is ever sent from a background task while you’re away. Your Zerodha password and API keys are never typed into the chat.</p>
+</section>
+
+<!-- ============ 8. DAILY ROUTINE ============ -->
+<section>
+  <h2><span class="num">Part 10</span>A simple daily routine</h2>
+  <p class="lead">Open Claude Code in your trading folder and work through this list. Each line is something you can just say.</p>
+
+  <h3>Before 9:15 am</h3>
+  <ul class="check">
+    <li><span class="say">“Is the market open today?”</span> (holidays happen)</li>
+    <li><span class="say">“Run the pre-market scan.”</span></li>
+    <li><span class="say">“Morning news on my watchlist.”</span> Note any results days.</li>
+  </ul>
+
+  <h3>From 9:35 am</h3>
+  <ul class="check">
+    <li><span class="say">“Scan for opening-range breakouts.”</span></li>
+    <li>Pick <b>one</b> name yourself. <span class="say">“Any news on it?”</span></li>
+    <li><span class="say">“Watch it and tell me when to get in.”</span></li>
+  </ul>
+
+  <h3>When it triggers</h3>
+  <ul class="check">
+    <li><span class="say">“Set my stop and target.”</span></li>
+    <li><span class="say">“Run the time machine.”</span> If it says coin flip or leans toward the stop, think twice.</li>
+    <li><span class="say">“How many shares?”</span> then <span class="say">“Check my order.”</span></li>
+    <li><span class="say">“Place it.”</span> Read the ticket, then reply <b>yes</b> or <b>no</b>.</li>
+    <li><span class="say">“Watch my trade.”</span> (sets the stop, target and flat-by alerts)</li>
+  </ul>
+
+  <h3>By 3:10 pm</h3>
+  <ul class="check">
+    <li>If you’re still in: <span class="say">“Get me out of it.”</span></li>
+    <li><span class="say">“Show me today’s log.”</span> What happened, and did you follow your rules?</li>
+  </ul>
+
+  <div class="box tip keep">
+    <h4>Start like this</h4>
+    <p>Run the whole routine in <b>paper mode for at least a few weeks</b>. Keep notes. Only consider real money once you’ve watched how often the stop gets hit and you’re comfortable with that.</p>
+  </div>
+</section>
+
+<!-- ============ 9. CHEAT SHEET ============ -->
+<section>
+  <h2><span class="num">Part 11</span>Cheat sheet: what to say</h2>
+  <p class="lead">You can phrase these however you like. Claude understands the intent.</p>
+  <div class="say-list">
+    <div><div class="q">“Scan the market” / “scan MCX”</div><div class="a">Chart Scanner: today’s watchlist</div></div>
+    <div><div class="q">“What’s breaking out right now?”</div><div class="a">Chart Scanner: opening-range breakouts</div></div>
+    <div><div class="q">“Any news on HDFC Bank?”</div><div class="a">News Monitor: fresh headlines and the move</div></div>
+
+    <div><div class="q">“Watch Reliance, tell me when to get in”</div><div class="a">Entry Timer</div></div>
+    <div><div class="q">“Watch crude, gold and silver on 1 and 5 minutes”</div><div class="a">Entry Timer: several at once, pings you</div></div>
+    <div><div class="q">“Buy a put if Bank Nifty breaks down”</div><div class="a">Entry Timer with an option</div></div>
+    <div><div class="q">“Show me the NIFTY option chain”</div><div class="a">Options Desk</div></div>
+    <div><div class="q">“Show times in EAT”</div><div class="a">Your settings: your time zone</div></div>
+    <div><div class="q">“Set my stop and target”</div><div class="a">Exit Planner</div></div>
+
+    <div><div class="q">“What are the odds?” / “Run the time machine”</div><div class="a">Time Machine</div></div>
+    <div><div class="q">“How many shares / lots should I buy?”</div><div class="a">Budget Manager</div></div>
+    <div><div class="q">“Change my max loss to ₹300”</div><div class="a">Budget Manager: updates your rules</div></div>
+    <div><div class="q">“Check my order” / “Can I take this?”</div><div class="a">Risk Manager: PASS or BLOCK</div></div>
+    <div><div class="q">“How much have I risked today?”</div><div class="a">Risk Manager</div></div>
+    <div><div class="q">“Place the order” / “Paper trade it”</div><div class="a">Order Executor: asks for your yes</div></div>
+    <div><div class="q">“Get me out” / “Square off”</div><div class="a">Order Executor: the exit ticket</div></div>
+    <div><div class="q">“Watch my trade”</div><div class="a">Price Alerts: stop, target, flat-by</div></div>
+    <div><div class="q">“Alert me if TCS goes above 3,500”</div><div class="a">Price Alerts</div></div>
+    <div><div class="q">“Is the market open?”</div><div class="a">Price Alerts: NSE and MCX status</div></div>
+    <div><div class="q">“How were Infosys’s results?”</div><div class="a">Earnings Analyst</div></div>
+    <div><div class="q">“Connect my Zerodha account”</div><div class="a">Order Executor: setup steps</div></div>
+  </div>
+</section>
+
+<!-- ============ CLAUDE.AI ============ -->
+<section>
+  <h2><span class="num">Part 12</span>Claude Code or the Claude app?</h2>
+  <p class="lead">The helpers were built for Claude Code. A lighter version works in the Claude app (claude.ai), with some limits.</p>
+  <table class="keep">
+    <tr><th></th><th>Claude Code</th><th>Claude app (claude.ai)</th></tr>
+    <tr><td><b>Needs</b></td><td>A paid Claude plan, on your own computer</td><td>Code execution switched on; skills uploaded one by one</td></tr>
+    <tr><td><b>Live prices</b></td><td>Yes, from free public sources</td><td>Only if your settings let the code reach the data websites (listed in the README). Otherwise paste prices in</td></tr>
+    <tr><td><b>Watching for you</b></td><td>Yes, in the background, with a ping</td><td>No: ask again each time</td></tr>
+    <tr><td><b>Remembers your rules and trades</b></td><td>Yes, in a folder on your computer</td><td>No: each chat starts fresh</td></tr>
+    <tr><td><b>Zerodha orders</b></td><td>Paper, or live through three locks</td><td>Paper only</td></tr>
+  </table>
+
+  <h3>Installing in the Claude app</h3>
+  <ol>
+    <li>Download the zip files from the <b>dist/claude-ai</b> folder of the GitHub page.</li>
+    <li>In Claude: <b>Settings → Capabilities</b>, switch on code execution, then upload each zip under <b>Skills</b>.</li>
+    <li>If your plan lets you choose which websites the code may reach, allow the data sites listed in the README.</li>
+  </ol>
+
+  <h3>No internet in the app? Paste the prices</h3>
+  <p>Copy the candles from Kite or TradingView and paste them in, one per line: time, open, high, low, close, volume. For example <code>09:35 1279.5 1285.3 1279.4 1284.1 120000</code>. Indian number styles like 1,24,617.00 are fine. The helpers read them just like downloaded prices. This works for NSE shares; commodities and options need the internet, because their contract lists come from it.</p>
+  <div class="box tip keep">
+    <h4>Which should I use?</h4>
+    <p>For learning and the occasional check, the app is fine. For a real trading day (watching, alerts, keeping your rules and history), use Claude Code.</p>
+  </div>
+</section>
+
+<!-- ============ 10. LIMITS & LIVE ============ -->
+<section>
+  <h2><span class="num">Part 13</span>Good to know</h2>
+
+  <h3>Where the information comes from</h3>
+  <p>All free and public, with no sign-up: prices from Upstox’s public data and Yahoo Finance, headlines from Google News (India), and company results from Yahoo Finance. Free data is <b>not</b> an official exchange feed: it can be a minute behind, and it uses 1- and 5-minute candles rather than every single trade.</p>
+
+  <h3>Honest limitations</h3>
+  <ul>
+    <li><b>Holidays for 2027 aren’t built in yet</b>, because the exchanges hadn’t published them. Until you add them, the helpers warn you. Ask Claude to add them when they come out.</li>
+    <li><b>No insider-trading or bulk-deal data.</b> NSE and BSE block automated access to those pages.</li>
+    <li><b>Company results can have gaps.</b> Yahoo is missing some quarters (and some banks’ recent quarters). The Earnings Analyst shows a gap as a gap and never makes up a number.</li>
+    <li><b>Charges are Zerodha’s published rates</b> as of December 2026. If you use another broker, ask Claude to update them.</li>
+    <li><b>A stop-loss is a plan, not a guarantee.</b> In a sudden crash the price can jump past your stop, and you get the next available price.</li>
+    <li><b>Buying only, intraday only.</b> Options stay off until you switch them on, and then only buying. An option’s price comes from its last trade: free data has no live bid and ask, so check them in Kite before buying.</li>
+  </ul>
+
+  <h3>Going live with Zerodha (only when you’re ready)</h3>
+  <ol>
+    <li>Zerodha publishes its own connector for Claude called the <b>Kite MCP server</b>. Their ready-made hosted version can <i>see</i> your account (prices, holdings, positions) but deliberately <b>cannot place orders</b>.</li>
+    <li>To place orders you run Zerodha’s server yourself with your own <b>Kite Connect</b> developer key (check Zerodha’s site for current Kite Connect pricing). You enter the key into the server’s settings yourself, <b>never into the chat</b>.</li>
+    <li>Set the order tools to <b>“Needs approval”</b>, so Claude’s “Allow once” pop-up appears for every order.</li>
+    <li>Switch paper mode off yourself, in your settings file. Claude won’t do it for you.</li>
+  </ol>
+  <p>Ask Claude <span class="say">“help me connect Kite”</span> and it will walk you through it step by step.</p>
+
+  <div class="box warn keep">
+    <h4>Not financial advice</h4>
+    <p>This is an educational tool. It does not tell you what to buy and it is not SEBI-registered investment advice or research. A PASS from the Risk Manager means “this fits your rules”, not “this is a good trade”. The Time Machine shows odds from recent history, not a forecast. You are responsible for every trade you take. Trade only with money you can afford to lose.</p>
+  </div>
+
+  <p class="small" style="margin-top:6mm">The India Trader Skill · github.com/Mannat-Makwana/india-trader-skill · MIT licence. Original Day Trader skill © 2026 Jake Schincariol; India adaptation © 2026 Mannat Makwana.</p>
+</section>
+
+</body>
+</html>

@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""india-alerts: Price Alerts for NSE stocks and MCX futures. Each alert
-rings once.
+"""india-alerts: Price Alerts for NSE stocks, NSE options and indices, and
+MCX futures. Each alert rings once, in the chat and as a desktop
+notification with a sound ("notify": false in the config turns that off).
 
   alerts.py add --from-plan              the plan's stop, target and flat-by time
   alerts.py add RELIANCE --above 1300    or --below X, --pct -2 (from the previous close),
                                          --at 15:05 (a time, IST), --bell (the next open)
+  alerts.py add RELIANCE26DEC1280CE --below 25 an option's premium; NIFTY / BANKNIFTY work too
   alerts.py list | remove --id 3 | clear
   alerts.py check                        ring what hit since each alert was set, once
   alerts.py quote RELIANCE --write       last closed 1-minute bar -> trader-india/prices.json
@@ -14,6 +16,10 @@ Prices: Upstox's public 1-minute candles (no login), Yahoo for an NSE stock
 if Upstox fails. A price is the close of the last COMPLETED 1-minute bar:
 close to live, not a live quote. A stop or target counts as hit when any
 1-minute bar since the alert was set traded through it.
+
+For an option plan, --from-plan also watches the stock or index that
+triggered it at its own stop and target (the levels the premium plan came
+from): the premium can reach its stop first, through time decay.
 """
 
 import argparse
@@ -22,7 +28,8 @@ import json
 import os
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "india-core"))
+_HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [os.path.join(_HERE, "india-core"), os.path.join(_HERE, "..", "india-core")]  # bundled copy first (claude.ai)
 import indiacore as m  # noqa: E402
 
 
@@ -42,15 +49,15 @@ def add_alert(doc, **kw):
     return kw
 
 
-def sym_key(seg, sym):
-    return ("MCX:" if seg == "MCX" else "") + sym
+def inst_of(al, day, cfg):
+    return m.instrument_for(al["symbol"], al["segment"], day, cfg, contract=al.get("contract"))
 
 
 def bars_for(inst, offline, cache):
     k = inst["symbol"]
     if k not in cache:
         if offline:
-            cache[k] = (m.load_offline(offline, k), "offline")
+            cache[k] = (m.load_offline(offline, k, m.pinned_day()), "offline")
         else:
             cache[k] = m.intraday_bars(inst, 1, None)
     return cache[k]
@@ -92,12 +99,12 @@ def evaluate(al, inst, now, offline, cache):
     if kind == "time":
         t = m.at(dt.date.fromisoformat(al["date"]), al["time"])
         if now >= t:
-            return True, "it is %s IST: %s" % (al["time"], al.get("label") or "time alert")
+            return True, "it is %s: %s" % (m.say(t), al.get("label") or "time alert")
         return False, None
     if kind == "bell":
         s, o, c = m.session_bounds(al["segment"], now.date())
         if o and now >= o and (al.get("date") is None or now.date().isoformat() >= al["date"]):
-            return True, "%s is open (%s IST, %s)" % (al["segment"], s["open"], s["why"])
+            return True, "%s is open (%s, %s)" % (al["segment"], m.say(o), s["why"])
         return False, None
     bars, src = bars_for(inst, offline, cache)
     step = 1 if not offline else _guess_step(bars)
@@ -112,13 +119,15 @@ def evaluate(al, inst, now, offline, cache):
         if hit:
             b = hit[0]
             return True, "%s traded at or above %s (high %s in the %s bar)%s" % (
-                inst["symbol"], m.px(lvl, t), m.px(b[2], t), m.clock(b[0]), ": TARGET" if kind == "target" else "")
+                inst["symbol"], m.px(lvl, t), m.px(b[2], t), m.say(b[0]), ": " + al["label"] if al.get("label") else
+                ": TARGET" if kind == "target" else "")
     elif kind in ("below", "stop"):
         hit = [b for b in done if b[3] <= lvl]
         if hit:
             b = hit[0]
             return True, "%s traded at or below %s (low %s in the %s bar)%s" % (
-                inst["symbol"], m.px(lvl, t), m.px(b[3], t), m.clock(b[0]), ": STOP" if kind == "stop" else "")
+                inst["symbol"], m.px(lvl, t), m.px(b[3], t), m.say(b[0]), ": " + al["label"] if al.get("label") else
+                ": STOP" if kind == "stop" else "")
     elif kind == "pct":
         pc = al.get("prev_close")
         if pc:
@@ -141,8 +150,16 @@ def cmd_add(a, cfg, now):
                 "date": p["date"]}
         made.append(add_alert(doc, kind="stop", level=p["stop"], **base))
         made.append(add_alert(doc, kind="target", level=p["target"], **base))
-        made.append(add_alert(doc, kind="time", time=p["flat_by"], label="flat by %s: close %s, win or lose" % (p["flat_by"], p["symbol"]),
+        made.append(add_alert(doc, kind="time", time=p["flat_by"], label="flat by: close %s, win or lose" % p["symbol"],
                               **base))
+        u = p.get("underlying")
+        if u and u.get("stop") and u.get("target"):  # an option: also its signal's levels
+            ub = dict(base, symbol=u["symbol"], segment=u["segment"], contract=None)
+            up = u.get("direction", "up") == "up"
+            made.append(add_alert(doc, kind="below" if up else "above", level=u["stop"],
+                                  label="%s reached the level behind the stop of %s" % (u["symbol"], p["symbol"]), **ub))
+            made.append(add_alert(doc, kind="above" if up else "below", level=u["target"],
+                                  label="%s reached the level behind the target of %s" % (u["symbol"], p["symbol"]), **ub))
     else:
         if not a.symbol:
             raise m.TraderError("name a symbol, or use --from-plan")
@@ -182,7 +199,7 @@ def cmd_add(a, cfg, now):
 
 def describe(al):
     k = al["kind"]
-    who = al["symbol"] + (" " + al["contract"] if al.get("contract") else "")
+    who = al["symbol"] + (" " + al["contract"] if al.get("contract") and al["segment"] == "MCX" else "")
     if k in ("above", "target"):
         return "%s at or above %s%s" % (who, m.group_in("%.2f" % al["level"]), " (target)" if k == "target" else "")
     if k in ("below", "stop"):
@@ -190,7 +207,7 @@ def describe(al):
     if k == "pct":
         return "%s %+g%% from the previous close %s" % (who, al["pct"], m.group_in("%.2f" % al["prev_close"]))
     if k == "time":
-        return "%s %s IST: %s" % (al["date"], al["time"], al.get("label"))
+        return "%s %s: %s" % (al["date"], m.say_hm(dt.date.fromisoformat(al["date"]), al["time"]), al.get("label"))
     if k == "bell":
         return "%s opening bell on %s" % (al["segment"], al["date"])
     return k
@@ -205,8 +222,7 @@ def cmd_check(a, cfg, now):
     cache, rang, quotes = {}, 0, {}
     for al in live:
         try:
-            inst = None if al["kind"] in ("time", "bell") else m.resolve(sym_key(al["segment"], al["symbol"]), now.date(), cfg,
-                                                                           contract=al.get("contract"))
+            inst = None if al["kind"] in ("time", "bell") else inst_of(al, now.date(), cfg)
             hit, text = evaluate(al, inst, now, a.offline, cache)
             if inst and inst["symbol"] not in quotes:
                 q = quote(inst, now, a.offline, cache)
@@ -219,13 +235,14 @@ def cmd_check(a, cfg, now):
             al["rang_at"] = now.strftime("%Y-%m-%d %H:%M")
             rang += 1
             print("RING #%d %s" % (al["id"], text))
+            m.notify("Alert #%d: %s" % (al["id"], al["symbol"]), text, cfg)
     save(doc)
     for s, q in quotes.items():
         print("%s last %s (%s)" % (s, m.group_in("%.2f" % q["price"]), q["source"]))
     if a.write and quotes:
         write_prices(quotes)
     if not rang:
-        print("Nothing hit (%d alert%s waiting, checked %s IST)." % (len(live), "" if len(live) == 1 else "s", m.clock(now)))
+        print("Nothing hit (%d alert%s waiting, checked %s)." % (len(live), "" if len(live) == 1 else "s", m.say(now)))
     return 0 if rang else 1
 
 
@@ -240,8 +257,8 @@ def cmd_quote(a, cfg, now):
     q = quote(inst, now, a.offline, {})
     if not q:
         raise m.TraderError("no completed bar today for %s yet" % inst["symbol"])
-    print("%s %s at %s IST (%s). Close to live, not a live quote." % (
-        m.describe(inst), m.px(q["price"], inst["tick"]), q["at"][11:], q["source"]))
+    print("%s %s at %s (%s). Close to live, not a live quote." % (
+        m.describe(inst), m.px(q["price"], inst["tick"]), m.say(m.parse_ist(q["at"])), q["source"]))
     if a.write:
         write_prices({inst["symbol"]: q})
         print("Saved to %s for india-budget and india-risk (fresh for 15 minutes)." % m.shown(m.path("prices.json")))
@@ -252,7 +269,7 @@ def cmd_status(a, cfg, now):
     for seg in ("NSE", "MCX"):
         s, o, c = m.session_bounds(seg, now.date(), cfg)
         if o and o <= now < c:
-            print("%s is OPEN until %s IST (%s)." % (seg, s["close"], s["why"]))
+            print("%s is OPEN until %s (%s)." % (seg, m.say(c), s["why"]))
         else:
             d = now.date() if (o and now < o) else now.date() + dt.timedelta(days=1)
             for _ in range(15):
@@ -261,7 +278,7 @@ def cmd_status(a, cfg, now):
                     break
                 d += dt.timedelta(days=1)
             why = s["why"] if s["kind"] == "closed" else "after the close" if o and now >= c else "before the open"
-            print("%s is CLOSED (%s). Next open: %s %s IST%s." % (seg, why, d.strftime("%a %Y-%m-%d"), s2["open"],
+            print("%s is CLOSED (%s). Next open: %s %s%s." % (seg, why, d.strftime("%a %Y-%m-%d"), m.say_hm(d, s2["open"]),
                                                                  " (evening session only)" if s2["kind"] == "evening" else ""))
         if s.get("note"):
             print("  " + s["note"])
@@ -274,7 +291,7 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("add")
     s.add_argument("symbol", nargs="?")
-    s.add_argument("--from-plan", action="store_true")
+    s.add_argument("--from-plan", action="store_true", help="the plan's stop, target and flat-by (and, for an option, its signal's levels)")
     s.add_argument("--above", type=float)
     s.add_argument("--below", type=float)
     s.add_argument("--pct", type=float)

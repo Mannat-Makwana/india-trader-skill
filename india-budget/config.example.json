@@ -11,6 +11,8 @@
   "min_reward_risk": 1.0,
   "require_stop": true,
   "include_charges": true,
+  "display_tz": "",
+  "notify": true,
   "nse": {
     "or_minutes": 15,
     "no_entries_before": "09:30",
@@ -24,6 +26,18 @@
     "flat_by_minutes_before_close": 30,
     "rollover_days": 3,
     "margin_pct_estimate": 15
+  },
+  "options": {
+    "expiry": "near",
+    "min_days_to_expiry": 2,
+    "strike": "atm",
+    "no_expiry_day_entries": true,
+    "min_premium_inr": 2.0,
+    "min_oi_lots": 50,
+    "order_type": "LIMIT",
+    "limit_buffer_pct": 1.0,
+    "stop_limit_buffer_pct": 5.0,
+    "risk_free_pct": 6.0
   },
   "product": "MIS",
   "broker": "kite",
@@ -44,7 +58,11 @@
     "mcx_txn_pct": 0.0021,
     "mcx_stamp_buy_pct": 0.002,
     "sebi_per_crore_inr": 10,
-    "gst_pct": 18
+    "gst_pct": 18,
+    "nfo_brokerage_per_order_inr": 20,
+    "nfo_stt_sell_pct": 0.15,
+    "nfo_txn_pct": 0.03553,
+    "nfo_stamp_buy_pct": 0.003
   },
   "holidays": {
     "nse": {},

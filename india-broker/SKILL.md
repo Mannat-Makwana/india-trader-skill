@@ -1,7 +1,7 @@
 ---
 name: india-broker
 description: >-
-  Order Executor for NSE stocks and MCX futures through Zerodha Kite.
+  Order Executor for NSE stocks, options and MCX futures via Zerodha Kite.
   Paper trading by default (a simulated fill, no broker call), never without
   your yes. Shows each order as a plain ticket (the MIS entry, the stop-loss
   order that follows it, the max loss at the stop with charges) plus the
@@ -13,8 +13,8 @@ description: >-
   read-only; orders need the self-hosted server with your own Kite Connect
   keys, kept out of the chat) and setting order tools to "Needs approval".
   Use when the user says "place the order", "buy it", "execute", "send it to
-  Zerodha", "send it to Kite", "close my position", "square off", "flatten",
-  "get me out", "connect Kite", "paper trade it", or after /india-risk passes.
+  Kite", "close my position", "square off", "flatten", "get me out",
+  "connect Kite", "paper trade it", or after /india-risk passes.
 argument-hint: "[order number]"
 ---
 
@@ -39,6 +39,7 @@ order: india-alerts watches it, and getting out is a new ticket.
 ```bash
 python3 "${CLAUDE_SKILL_DIR}/ticket.py" show                      # every ticket, READY or not
 python3 "${CLAUDE_SKILL_DIR}/ticket.py" approve --index 1 --reply "yes"
+python3 "${CLAUDE_SKILL_DIR}/ticket.py" flatten --symbol RELIANCE26DEC1280CE --price 41.50   # an option: a LIMIT 5% under its last price
 python3 "${CLAUDE_SKILL_DIR}/ticket.py" paper --index 1           # PAPER: a simulated fill at the plan's entry
 python3 "${CLAUDE_SKILL_DIR}/ticket.py" result --index 1 --leg entry --status placed --broker-id ID --filled-qty 55 --filled-price 1284.20
 python3 "${CLAUDE_SKILL_DIR}/ticket.py" result --index 1 --leg stop --status placed --broker-id ID
@@ -162,6 +163,19 @@ rings STOP and `fill` records the exit.
   a position the user is exiting, and only with its own card.
 - Never promises a fill price: a market order and a stop fill at whatever the market gives.
 
+## Options (NFO)
+
+- The ticket shows the lots and the shares: Kite's `quantity` for an option
+  is in SHARES (2 lots of RELIANCE = 1000). For MCX it is in lots.
+- Exchange `NFO`, the Zerodha symbol (`RELIANCE26DEC1280CE`, weekly
+  `NIFTY26D2225700CE`). Confirm it with Kite's `search_instruments` first.
+- The entry is a LIMIT order; the stop is SL (trigger plus a limit 5% under
+  it). Getting out is a LIMIT sell (`flatten --price LAST`), never MARKET.
+- Record a fill with `--filled-qty` as Kite reports it (shares); the tool
+  turns it into lots and refuses a part lot.
+- Options pass india-risk only with `"allow_options": true` in the user's
+  own config, and are only ever bought.
+
 ## Safety
 
 - Education and tooling, not financial advice, and not SEBI-registered research or advice. A PASS is a
@@ -172,5 +186,7 @@ rings STOP and `fill` records the exit.
   passed that exact order today, the user typed an explicit yes for that one ticket in the chat, and the
   user clicked Allow once on Claude's own card for each Kite `place_order` call (the order tools set to
   "Needs approval", never "Always allow").
-- No options, short selling or leverage unless the config allows it and the user confirms.
+- Options only when `"allow_options": true` is in the user's own config and the user confirms, and only
+  buying calls and puts, never writing them (SEBI: 91% of individual F&O traders lost money in FY25).
+  No short selling or leverage unless the config allows it and the user confirms.
 - Broker keys live in environment variables or the MCP server's config, never in the chat.

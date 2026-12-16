@@ -1,21 +1,19 @@
 ---
 name: india-risk
 description: >-
-  Risk Manager for NSE stocks and MCX futures. Checks every proposed order
-  against your limits and stops anything over them, before it can reach the
-  broker. For an intraday entry: a stop is required, the loss at the stop
-  plus estimated charges must fit your max loss per trade (measured from the
-  higher of the plan's entry and a fresh price), reward:risk must meet your
-  minimum, the day's total risk must fit your daily loss limit, no more than
-  your trades per day, and no new entries outside the segment's entry window
-  (IST) or when NSE/MCX is closed. Also: blocked symbols, order size,
-  position cap, cash or estimated MCX margin, short sales, options,
-  malformed Kite orders, duplicates and a daily order limit. Getting out is
-  never blocked by a day limit. Prints PASS or BLOCK with the reason and
-  records the verdicts so india-broker only shows an order that passed. Use
-  when the user says "check my order", "is this safe", "risk check", "does
-  this break my rules", "can I take this trade", "how much have I risked
-  today", or before /india-broker, always.
+  Risk Manager for NSE stocks, NSE options and MCX futures. Checks every
+  proposed order against your limits and stops anything over them before it
+  can reach the broker. An entry needs a stop; the loss at the stop plus
+  charges must fit your max loss per trade; reward:risk must meet your
+  minimum; the day's risk must fit your daily loss limit and trade count;
+  no new entries outside the entry window or when the market is closed.
+  Also: blocked symbols, order size, position cap, cash or MCX margin, short
+  sales, malformed Kite orders, duplicates. Options pass only with
+  allow_options, only bought (writing is always blocked), never on expiry
+  day, with a LIMIT entry and an SL stop. Getting out is never blocked by a
+  day limit. Prints PASS or BLOCK with the reason. Use when the user says
+  "check my order", "is this safe", "risk check", "can I take this trade",
+  "how much have I risked today", or before /india-broker, always.
 argument-hint: "[--no-write] [--json]"
 ---
 
@@ -35,6 +33,19 @@ python3 "${CLAUDE_SKILL_DIR}/check.py" --json
 python3 "${CLAUDE_SKILL_DIR}/check.py" --no-write                # look without recording
 python3 "${CLAUDE_SKILL_DIR}/check.py" --now "2026-12-11 09:41"  # pin the clock (IST)
 ```
+
+## Options (segment NFO)
+
+| rule | what it does |
+| --- | --- |
+| `allow_options` | false by default: every option order is BLOCKED until the user sets it true in their own config |
+| writing | selling an option you do not hold is writing it: always BLOCKED, whatever the config |
+| expiry day | no new option on its expiry day (`options.no_expiry_day_entries`) |
+| premium | under `options.min_premium_inr` (₹2): BLOCKED, far out-of-the-money options rarely pay |
+| order types | the entry must be LIMIT (Zerodha blocks MARKET on stock options); the stop SL, never SL-M |
+| liquidity | no trade today: BLOCKED; open interest under `options.min_oi_lots` (50): a warning |
+| cash | the whole premium (lots x lot size x premium) |
+| quantity | Kite's quantity must be lots x lot size (shares) |
 
 ## What it reads and writes
 
@@ -131,5 +142,7 @@ treats a PASS as the user's yes.
   passed that exact order today, the user typed an explicit yes for that one ticket in the chat, and the
   user clicked Allow once on Claude's own card for each Kite `place_order` call (the order tools set to
   "Needs approval", never "Always allow").
-- No options, short selling or leverage unless the config allows it and the user confirms.
+- Options only when `"allow_options": true` is in the user's own config and the user confirms, and only
+  buying calls and puts, never writing them (SEBI: 91% of individual F&O traders lost money in FY25).
+  No short selling or leverage unless the config allows it and the user confirms.
 - Broker keys live in environment variables or the MCP server's config, never in the chat.

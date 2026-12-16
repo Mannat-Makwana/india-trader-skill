@@ -1,14 +1,15 @@
 ---
 name: india-timemachine
 description: >-
-  Time Machine for NSE stocks and MCX futures. Replays every possible outcome
+  Time Machine for NSE stocks, NSE options and MCX futures. Replays every possible outcome
   of a trade before you risk a rupee: 10,000 simulated sessions plus every
   past time the setup fired. Takes the plan from india-exit (entry, stop,
   target), rebuilds the rest of the day 10,000 times from the instrument's
   own 5-minute bars over the last 60 days (Upstox), and re-runs the same rule
   on every real past session. Prints the odds of target first, stop first,
   or neither by the flat-by time, where the price sits then, the average R,
-  the history, and one honest verdict, then hands off to /india-budget. Use
+  the history, and one honest verdict, then hands off to /india-budget. An
+  option is replayed through its stock or index and repriced every bar. Use
   when the user says "run the time machine", "replay this trade", "what are
   the odds", "simulate this trade", "monte carlo", "backtest this setup",
   "how often does this hit the target", "is this a coin flip", or after
@@ -38,6 +39,16 @@ python3 "${CLAUDE_SKILL_DIR}/timemachine.py" chart               # ASCII fan cha
 
 Other flags: `--replays N`, `--seed N` (default 19), `--window N` (default 2
 bars), `--offline FILE` (saved bars), `--now` (IST).
+
+## Options
+
+For an option plan the replays move the stock or index that triggered it
+(its own 60 days of bars) and reprice the option with Black-Scholes at
+every bar: the entry's implied volatility held fixed, the time to expiry
+shrinking bar by bar. So time decay is in it; a change in volatility is
+not. The premium stop and target become underlying levels that drift a
+little each bar. The history line is the same rule on the stock itself, in
+its own R. Say both limits when you read the result back.
 
 ## What it reads and writes
 
@@ -131,5 +142,7 @@ or mixes today's bars into the pool.
   passed that exact order today, the user typed an explicit yes for that one ticket in the chat, and the
   user clicked Allow once on Claude's own card for each Kite `place_order` call (the order tools set to
   "Needs approval", never "Always allow").
-- No options, short selling or leverage unless the config allows it and the user confirms.
+- Options only when `"allow_options": true` is in the user's own config and the user confirms, and only
+  buying calls and puts, never writing them (SEBI: 91% of individual F&O traders lost money in FY25).
+  No short selling or leverage unless the config allows it and the user confirms.
 - Broker keys live in environment variables or the MCP server's config, never in the chat.

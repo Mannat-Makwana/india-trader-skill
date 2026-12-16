@@ -1,10 +1,10 @@
 ---
 name: india-alerts
 description: >-
-  Price Alerts for NSE stocks and MCX futures. Rings when a price, a stop, a
-  target, a time or the opening bell hits. Turns the trade plan into three
-  alerts in one go (the stop, the target and "flat by" at your flat-by
-  time), plus above / below levels, percent moves from the previous close,
+  Price Alerts for NSE stocks, options, indices and MCX futures. Rings, in
+  the chat and as a desktop notification, when a price, stop, target, time
+  or opening bell hits. Turns the trade plan into alerts in one go (stop,
+  target, "flat by"; for an option also its stock's levels), plus above / below levels, percent moves from the previous close,
   any time of day, and the NSE or MCX opening bell, each ringing once. Knows
   NSE and MCX sessions in IST (MCX's evening-only days and its close moving
   with US daylight saving time), reads free Upstox 1-minute candles (a stop
@@ -30,6 +30,8 @@ python3 "${CLAUDE_SKILL_DIR}/alerts.py" add --from-plan              # stop, tar
 python3 "${CLAUDE_SKILL_DIR}/alerts.py" add RELIANCE --above 1300
 python3 "${CLAUDE_SKILL_DIR}/alerts.py" add CRUDEOIL --below 7050
 python3 "${CLAUDE_SKILL_DIR}/alerts.py" add GOLDM --pct -1.5          # from the previous close
+python3 "${CLAUDE_SKILL_DIR}/alerts.py" add RELIANCE26DEC1280CE --below 25   # an option's premium
+python3 "${CLAUDE_SKILL_DIR}/alerts.py" add NIFTY --above 26000       # an index
 python3 "${CLAUDE_SKILL_DIR}/alerts.py" add TCS --at 15:05            # a time, IST
 python3 "${CLAUDE_SKILL_DIR}/alerts.py" add MCX:SILVERM --bell        # the next MCX open
 python3 "${CLAUDE_SKILL_DIR}/alerts.py" check                         # ring what hit, once each
@@ -88,6 +90,16 @@ The RELIANCE plan of 2026-12-11 (stop 1,276.40, target 1,299.50, flat by 15:10):
 It never places, changes or cancels an order, never calls a price live,
 and never rings the same alert twice.
 
+## Options, time zones and notifications
+
+- For an option plan, `--from-plan` adds five alerts: the premium's stop and
+  target, the flat-by time, and the stock's (or index's) own stop and
+  target levels. The premium can reach its stop first, through time decay.
+- Times show in the user's zone when `display_tz` is set (`15:55 EAT/18:25 IST`).
+  `--at` always takes IST.
+- Each ring also shows a desktop notification with a sound (macOS, or Linux
+  notify-send). `"notify": false` or `TRADER_INDIA_NO_NOTIFY=1` turns it off.
+
 ## Safety
 
 - Education and tooling, not financial advice, and not SEBI-registered research or advice. A PASS is a
@@ -98,5 +110,7 @@ and never rings the same alert twice.
   passed that exact order today, the user typed an explicit yes for that one ticket in the chat, and the
   user clicked Allow once on Claude's own card for each Kite `place_order` call (the order tools set to
   "Needs approval", never "Always allow").
-- No options, short selling or leverage unless the config allows it and the user confirms.
+- Options only when `"allow_options": true` is in the user's own config and the user confirms, and only
+  buying calls and puts, never writing them (SEBI: 91% of individual F&O traders lost money in FY25).
+  No short selling or leverage unless the config allows it and the user confirms.
 - Broker keys live in environment variables or the MCP server's config, never in the chat.

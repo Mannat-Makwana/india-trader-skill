@@ -26,7 +26,8 @@ import sys
 import urllib.parse
 import xml.etree.ElementTree as ET
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "india-core"))
+_HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [os.path.join(_HERE, "india-core"), os.path.join(_HERE, "..", "india-core")]  # bundled copy first (claude.ai)
 import indiacore as m  # noqa: E402
 
 GNEWS = "https://news.google.com/rss/search?q=%s&hl=en-IN&gl=IN&ceid=IN:en"
@@ -59,7 +60,14 @@ TAGS = [(n, re.compile(rx, re.I)) for n, rx in TAGS]
 STOPWORDS = re.compile(r"\b(LTD\.?|LIMITED|INDUSTRIES|INDIA|CORPORATION|CORP|COMPANY|CO\.?|THE)\b", re.I)
 
 
+INDEX_QUERY = {"NIFTY": '"Nifty 50" OR Sensex market', "BANKNIFTY": '"Bank Nifty" OR "Nifty Bank"',
+               "FINNIFTY": '"Nifty Financial Services" OR "Fin Nifty"', "MIDCPNIFTY": '"Nifty Midcap" market',
+               "NIFTYNXT50": '"Nifty Next 50"'}
+
+
 def query_for(inst):
+    if inst.get("kind") == "index":
+        return INDEX_QUERY.get(inst["symbol"], '"%s"' % inst["name"])
     if inst["segment"] == "MCX":
         return COMMODITY_QUERY.get(inst["symbol"], inst["name"])
     name = (inst.get("short") or "").strip() or inst["name"]
@@ -143,6 +151,9 @@ def main(argv=None):
     if a.watchlist:
         wl = m.read_json(m.path("watchlist.json"), None) or {}
         names += [("MCX:" if h.get("segment") == "MCX" else "") + h["symbol"] for h in wl.get("hits", [])][:20]
+    # An option's news is its stock's or its index's news
+    names = [m.parse_option(n.split(":", 1)[-1].upper())["u"] if m.parse_option(n.split(":", 1)[-1].upper()) else n for n in names]
+    names = list(dict.fromkeys(names))
     if not names:
         raise m.TraderError("name the stocks or commodities: --tickers RELIANCE,MCX:CRUDEOIL (or --watchlist)")
     state_p = m.path("state", "news.json")
@@ -179,7 +190,7 @@ def main(argv=None):
             print("   nothing new in the last %g hours (query: %s)" % (a.hours, query_for(inst)))
             continue
         for x in fresh[: a.max]:
-            print("   %s  [%s] %s%s" % (x["when"].strftime("%d %b %H:%M") if x["when"] else "   ?   ",
+            print("   %s  [%s] %s%s" % (x["when"].strftime("%d %b ") + m.say(x["when"]) if x["when"] else "   ?   ",
                                        ",".join(x["tags"]), x["title"], " (%s)" % x["source"] if x["source"] else ""))
             seen[x["id"]] = now.strftime("%Y-%m-%d %H:%M")
             total_new += 1
@@ -190,7 +201,7 @@ def main(argv=None):
     cutoff = (now - dt.timedelta(days=7)).strftime("%Y-%m-%d")
     state["seen"] = {k: v for k, v in seen.items() if v >= cutoff}
     m.write_json(state_p, state)
-    print("Times are India time. Headlines are leads, not facts: open the source before acting on one.")
+    print("Times: %s. Headlines are leads, not facts: open the source before acting on one." % m.zone_words())
     return 0 if total_new else 1
 
 

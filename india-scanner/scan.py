@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""india-scanner: the Chart Scanner for NSE stocks and MCX futures.
+"""india-scanner: the Chart Scanner for NSE stocks, NSE indices and MCX futures.
 
   scan.py universe                         -> trader-india/universe.txt (NSE stocks + MCX futures)
   scan.py daily                            before the open -> trader-india/watchlist.json
@@ -7,10 +7,13 @@
   scan.py daily --symbols RELIANCE,TCS,INFY
   scan.py orb                              after 9:30 IST -> trader-india/watchlist.json
   scan.py orb --at 10:15 --segment nse
+  scan.py daily --segment fno              only stocks with NSE options, plus NIFTY, BANKNIFTY, ...
+  scan.py orb --segment fno --direction both   breakouts (calls) AND breakdowns (puts)
 
 Daily setups, on closes: breakout_20d, bull_flag, reclaim_ma20, oversold,
 oversold_bounce. Intraday: opening-range breakouts (first completed 5-minute
-close above the range high).
+close above the range high) and, for the F&O list only, breakdowns (the
+first close below the range low), which can only be traded by buying a put.
 
 Data: NSE stock list from Upstox's public instrument file; NSE daily and
 5-minute closes from Yahoo's spark endpoint (20 symbols a request); the
@@ -28,12 +31,20 @@ import time
 import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "india-core"))
-sys.path.insert(0, os.path.join(HERE, "..", "india-entry"))
+sys.path[:0] = [os.path.join(HERE, "india-core"), os.path.join(HERE, "..", "india-core"),
+                os.path.join(HERE, "..", "india-entry")]  # bundled copies first (claude.ai)
 import indiacore as m  # noqa: E402
 import entry as entry_mod  # noqa: E402
 
 SPARK_MAX = 20
+
+
+def fno_lists():
+    """(F&O stocks, indices with options), from Upstox's NSE F&O file."""
+    u = m.fno_underlyings()
+    stocks = sorted(k for k, v in u.items() if v == "stock")
+    idx = [k for k in m.INDICES if u.get(k) == "index" or k in ("NIFTY", "BANKNIFTY")]
+    return stocks, idx
 ETF_NAME = re.compile(r"\b(ETF|AMC|MUTUAL FUND|MF\b|FUND)\b|\bBEES\b", re.I)
 ETF_SYM = re.compile(r"(BEES|ETF|IETF|ADD|CASE)$")
 MCX_DEFAULT = ["CRUDEOIL", "CRUDEOILM", "NATURALGAS", "NATGASMINI", "GOLD", "GOLDM", "SILVER", "SILVERM", "SILVERMIC",
@@ -205,8 +216,12 @@ def cmd_daily(a, cfg, now):
     today_open = m.session("NSE", now.date(), cfg)
     in_session = today_open["kind"] != "closed" and m.at(now.date(), m.NSE_OPEN) <= now < m.at(now.date(), m.NSE_CLOSE)
     if a.offline:
+        fno = set(fno_lists()[0]) | set(m.INDICES) if seg == "fno" else None
         for sym, (sg, bars) in offline_bundle(a.offline, a).items():
-            if seg != "all" and sg.lower() != seg:
+            if fno is not None:
+                if sg != "NSE" or sym not in fno:
+                    continue
+            elif seg != "all" and sg.lower() != seg:
                 continue
             days, closes, vols = daily_closes_from_bars(bars, now.date())
             fetched += 1
@@ -216,7 +231,7 @@ def cmd_daily(a, cfg, now):
                 hits.append({"symbol": sym, "segment": sg, "setups": hs, "price": closes[-1],
                              "turnover": closes[-1] * vols[-1] if sg == "NSE" else None, "as_of": days[-1].isoformat()})
     else:
-        if seg in ("nse", "all"):
+        if seg in ("nse", "all", "fno"):
             syms = pick_symbols(a)
             data, failed = spark(syms, "3mo", "1d", a.pause)
             fetched = len(data)
@@ -234,7 +249,26 @@ def cmd_daily(a, cfg, now):
                 hs = setups(c)
                 if hs:
                     hits.append({"symbol": sym, "segment": "NSE", "setups": hs, "price": c[-1], "turnover": turnover,
-                                 "as_of": t[-1].date().isoformat()})
+                                 "as_of": t[-1].date().isoformat(), "fno": seg == "fno" or None})
+        if seg == "fno":
+            for sym in fno_lists()[1]:
+                try:
+                    inst = m.resolve(sym, now.date(), cfg)
+                    bars = m.daily_bars(inst, 150, now.date())
+                except m.TraderError:
+                    failed.append(sym)
+                    continue
+                fetched += 1
+                bars = [b for b in bars if not (in_session and b[0].date() == now.date())]
+                c = [b[4] for b in bars]
+                if len(c) < 21:
+                    continue
+                scanned += 1
+                hs = setups(c)
+                if hs:
+                    hits.append({"symbol": sym, "segment": "NSE", "kind": "index", "fno": True, "setups": hs, "price": c[-1],
+                                 "turnover": float("inf"), "as_of": bars[-1][0].date().isoformat()})
+                time.sleep(a.pause)
         if seg in ("mcx", "all"):
             for sym in (a.commodities.split(",") if a.commodities else MCX_DEFAULT):
                 try:
@@ -257,10 +291,13 @@ def cmd_daily(a, cfg, now):
                                  "turnover": None, "as_of": bars[-1][0].date().isoformat()})
                 time.sleep(a.pause)
     hits.sort(key=lambda h: -(h.get("turnover") or 0))
+    for h in hits:
+        if h.get("turnover") == float("inf"):
+            h["turnover"] = None
     doc = {"mode": "daily", "as_of": now.strftime("%Y-%m-%d %H:%M"), "segment": seg, "fetched": fetched, "scanned": scanned,
            "failed": failed, "hits": hits}
     print("Daily scan (%s), closes through the last completed session: fetched %d charts%s; %d passed the liquidity floor "
-          "(price >= %s, turnover >= %s crore for NSE); %d matched a rule." % (
+          "(price >= %s, turnover >= %s crore for NSE stocks); %d matched a rule." % (
               seg.upper(), fetched, " (%d failed or had no data)" % len(failed) if failed else "", scanned,
               m.inr(a.min_price, 0), a.min_turnover_cr, len(hits)))
     by = {}
@@ -275,6 +312,9 @@ def cmd_daily(a, cfg, now):
 
 
 def pick_symbols(a):
+    if getattr(a, "segment", None) == "fno" and not a.symbols and not a.watchlist:
+        syms = fno_lists()[0]
+        return syms[: a.limit] if a.limit else syms
     if a.symbols:
         return [m.parse_symbol(s)[1] for s in a.symbols.split(",") if s.strip()]
     if a.watchlist:
@@ -291,17 +331,29 @@ def cmd_orb(a, cfg, now):
     if a.at:
         now = m.at(now.date(), a.at)
     seg = a.segment
+    dirs = ["up", "down"] if a.direction == "both" else [a.direction]
+    if "down" in dirs and seg != "fno":
+        raise m.TraderError("a breakdown can only be traded by buying a put: scan it with --segment fno "
+                            "(stocks and indices that have NSE options)")
     results, failed, usable, candidates, confirmed, skipped, fetched = [], [], 0, 0, 0, 0, 0
-    say_time = m.clock(now)
+    say_time = m.say(now)
 
     def check(inst, bars, src):
-        r = entry_mod.evaluate(inst, bars, now, cfg, "orb", None, 5, a.or_minutes, None, src)
-        return r
+        """-> the first trigger today in any direction asked for, or the last state."""
+        best = None
+        for d in dirs:
+            r = entry_mod.evaluate(inst, bars, now, cfg, "orb", None, 5, a.or_minutes, None, src, direction=d)
+            r["direction"] = d
+            if r["status"] == "triggered" and (best is None or best["status"] != "triggered" or r["trigger_time"] < best["trigger_time"]):
+                best = r
+            elif best is None:
+                best = r
+        return best
 
     segs = ["nse", "mcx"] if seg == "all" else [seg]
     ran = 0
     for sg in segs:
-        S = sg.upper()
+        S = "NSE" if sg == "fno" else sg.upper()
         sess, rules = m.seg_rules(cfg, S, now.date())
         if rules is None:
             print("%s is closed today (%s): no opening-range scan." % (S, sess["why"]))
@@ -310,16 +362,18 @@ def cmd_orb(a, cfg, now):
         o = m.at(now.date(), sess["open"])
         first_bar_close = o + dt.timedelta(minutes=orm + 5)
         if now < first_bar_close:
-            print("%s: too early. The %d-minute range runs %s to %s and the first bar after it closes at %s IST." % (
-                S, orm, sess["open"], m.clock(o + dt.timedelta(minutes=orm)), m.clock(first_bar_close)))
+            print("%s: too early. The %d-minute range runs %s to %s and the first bar after it closes at %s." % (
+                S, orm, m.say(o), m.say(o + dt.timedelta(minutes=orm)), m.say(first_bar_close)))
             continue
         if now > m.at(now.date(), rules["no_entries_after"]) + dt.timedelta(minutes=5) and not a.offline and not a.at:
-            print("%s: after %s IST, your last time for a new entry: an opening-range setup has expired." % (S, rules["no_entries_after"]))
+            print("%s: after %s, your last time for a new entry: an opening-range setup has expired." % (
+                S, m.say_hm(now.date(), rules["no_entries_after"])))
             continue
         ran += 1
         if a.offline:
+            fno = set(fno_lists()[0]) | set(m.INDICES) if sg == "fno" else None
             for sym, (s2, bars) in offline_bundle(a.offline, a).items():
-                if s2 != S:
+                if s2 != S or (fno is not None and sym not in fno):
                     continue
                 fetched += 1
                 try:
@@ -366,7 +420,7 @@ def cmd_orb(a, cfg, now):
                 continue
             rng_c = [c for t, c in pts if t < or_end]
             after = [c for t, c in pts if t >= or_end]
-            if rng_c and after and max(after) >= max(rng_c):
+            if rng_c and after and (("up" in dirs and max(after) >= max(rng_c)) or ("down" in dirs and min(after) <= min(rng_c))):
                 cands.append((price * (d["volume"] or 0), sym))
         cands.sort(reverse=True)
         candidates += len(cands)
@@ -384,22 +438,41 @@ def cmd_orb(a, cfg, now):
             if r["status"] == "triggered":
                 results.append((inst, r))
             time.sleep(a.pause)
+        if sg == "fno":  # the indices, straight from Upstox (spark has no index 5-minute closes we trust)
+            for sym in fno_lists()[1]:
+                try:
+                    inst = m.resolve(sym, now.date(), cfg)
+                    bars, src = m.intraday_bars(inst, 5)
+                except m.TraderError:
+                    failed.append(sym)
+                    continue
+                fetched += 1
+                r = check(inst, bars, src)
+                usable += r["status"] in ("triggered", "waiting", "expired")
+                if r["status"] == "triggered":
+                    results.append((inst, r))
+                time.sleep(a.pause)
     if not ran:
         return 1
     results.sort(key=lambda x: x[1]["trigger_time"])
     hits = [{"symbol": i["symbol"], "segment": i["segment"], "contract": i.get("contract"), "setup": "orb",
-             "time": r["trigger_time"], "price": r["price"], "or_high": r["or_high"], "or_low": r["or_low"],
+             "kind": i.get("kind"), "direction": r.get("direction", "up"), "option": {"up": "CE", "down": "PE"}[r.get("direction", "up")]
+             if seg == "fno" else None, "time": r["trigger_time"], "price": r["price"], "or_high": r["or_high"], "or_low": r["or_low"],
              "over_pct": r["over_pct"]} for i, r in results]
     line = "Fetched %d charts%s; %d usable" % (fetched, " (%d failed or had no data)" % len(failed) if failed else "", usable)
     if candidates:
         line += "; %d candidates, %d confirmed with real highs and lows%s" % (
             candidates, confirmed, (" (PARTIAL: %d more not checked, use --max-confirm 0)" % skipped) if skipped else "")
     print(line + ".")
-    print("%d of %d usable charts closed above their opening-range high by %s IST:" % (len(hits), usable, say_time))
+    print("%d of %d usable charts closed %s their opening range by %s:" % (
+        len(hits), usable, {"up": "above", "down": "below"}.get(a.direction, "above or below"), say_time))
     for i, r in results[: a.show]:
-        print("  %s  %-17s %11s  range %s to %s  +%.2f%% over" % (
-            r["trigger_time"], i["symbol"] + (" (MCX)" if i["segment"] == "MCX" else ""), m.px(r["price"], i["tick"]),
-            m.px(r["or_low"], i["tick"]), m.px(r["or_high"], i["tick"]), r["over_pct"]))
+        d = r.get("direction", "up")
+        print("  %s  %-17s %11s  range %s to %s  %s%.2f%% %s%s" % (
+            m.say_hm(now.date(), r["trigger_time"]), i["symbol"] + (" (MCX)" if i["segment"] == "MCX" else " (index)" if i.get("kind") == "index" else ""),
+            m.px(r["price"], i["tick"]), m.px(r["or_low"], i["tick"]), m.px(r["or_high"], i["tick"]),
+            "+" if d == "up" else "-", abs(r["over_pct"]), "over" if d == "up" else "under",
+            ("  -> a call (CE)" if d == "up" else "  -> a put (PE)") if seg == "fno" else ""))
     doc = {"mode": "orb", "as_of": now.strftime("%Y-%m-%d %H:%M"), "segment": seg, "fetched": fetched, "usable": usable,
            "candidates": candidates, "confirmed": confirmed, "skipped": skipped, "failed": failed, "hits": hits}
     finish(doc, a)
@@ -446,7 +519,8 @@ def main(argv=None):
         s.add_argument("--include-etfs", action="store_true")
         if name == "universe":
             continue
-        s.add_argument("--segment", choices=("nse", "mcx", "all"), default="all")
+        s.add_argument("--segment", choices=("nse", "mcx", "all", "fno"), default="all",
+                       help="fno: only stocks with NSE options, plus the indices")
         s.add_argument("--symbols")
         s.add_argument("--commodities", help="MCX list, e.g. CRUDEOIL,GOLDM")
         s.add_argument("--watchlist")
@@ -463,6 +537,8 @@ def main(argv=None):
             s.add_argument("--at", help="cut the clock at HH:MM IST")
             s.add_argument("--or-minutes", type=int)
             s.add_argument("--max-confirm", type=int, default=200)
+            s.add_argument("--direction", choices=("up", "down", "both"), default="up",
+                           help="down / both: breakdowns too, for buying puts (needs --segment fno)")
     a = p.parse_args(argv)
     cfg = m.load_config(a.config)
     now = m.now_ist(a.now)

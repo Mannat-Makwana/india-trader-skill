@@ -1,8 +1,11 @@
 # The India Trader skill
 
-10 Claude skills for intraday trading on **NSE stocks** and **MCX commodity
-futures**: scan the market, track the news, time every entry and exit, and
-replay 10,000 outcomes before you risk a rupee.
+11 Claude skills for intraday trading on **NSE stocks**, **NSE stock and
+index options** (buying calls and puts) and **MCX commodity futures**: scan
+the market, track the news, time every entry and exit, and replay 10,000
+outcomes before you risk a rupee.
+
+📄 New to this? Read the plain-English guide: [docs/India-Trader-Skill-Guide.pdf](docs/India-Trader-Skill-Guide.pdf).
 
 Free, MIT, plain Python with nothing to pip install, no signup and no API key
 for the data. It reads free public data: Upstox's public instrument files and
@@ -39,14 +42,32 @@ cp -r india-trader-skill/india-* ~/.claude/skills/
 Python 3.9 or newer. Everything the tools write goes into `trader-india/` in
 the folder you run Claude from (set `TRADER_INDIA_DIR` to put it elsewhere).
 
-## The ten
+### On claude.ai (the web and desktop app)
+
+Download the zips in [`dist/claude-ai/`](dist/claude-ai/) and upload each one
+in **Settings > Capabilities > Skills** (code execution must be on). Each zip
+carries its own copy of `india-core`. Rebuild them with
+`python3 tools/build_claude_ai.py`. Limits there:
+
+- The code sandbox reaches only the domains your settings allow. For live
+  data allow `assets.upstox.com`, `api.upstox.com`, `query1.finance.yahoo.com`,
+  `query2.finance.yahoo.com` and `news.google.com`, if your plan offers it.
+- No network? Paste the candles from Kite or TradingView (`09:15 1270.5 1276
+  1269 1275.2 120000`, one bar a line) and the tools read them
+  (`--offline bars.txt`). An NSE stock works this way; MCX and options need
+  the instrument lists, so they need the network.
+- Nothing persists between chats, there is no background watching, and
+  orders stay on paper. For day-to-day trading use Claude Code.
+
+## The eleven
 
 | skill | what it does |
 | --- | --- |
-| **india-scanner** | Builds the list (about 2,800 NSE stocks plus the non-agri MCX futures), runs a pre-market scan of daily closes (20-day breakout, bull flag, reclaimed the 20-day average, oversold, oversold bounce) and an intraday opening-range breakout scan |
+| **india-scanner** | Builds the list (about 2,800 NSE stocks plus the non-agri MCX futures, or only the F&O stocks and indices), runs a pre-market scan of daily closes (20-day breakout, bull flag, reclaimed the 20-day average, oversold, oversold bounce) and an intraday opening-range scan (breakouts, and breakdowns for puts) |
 | **india-news** | Google News headlines per stock or commodity, tagged (results, analyst, corporate action, SEBI/RBI, macro, circuit) with the move from the previous close; only what is new |
-| **india-entry** | Watches a setup bar by bar and calls the entry on the first 5-minute (or 1-minute) bar that CLOSES above the opening-range high or your level |
-| **india-exit** | Sets the stop (range midpoint, range low, a price, a percent or ATR) and the target (2R by default) before you enter, rounded to the tick, with the flat-by time |
+| **india-entry** | Watches setups bar by bar (several symbols, 1- and 5-minute bars at once) and calls the entry on the first bar that CLOSES above the opening-range high or your level; `--option CE` buys a call at the breakout, `--option PE` a put at a breakdown. Desktop notifications |
+| **india-exit** | Sets the stop (range midpoint, the range's far side, a price, a percent, ATR, or for an option a percent of the premium) and the target (2R by default) before you enter, with the flat-by time; an option's levels come from its stock via Black-Scholes |
+| **india-options** | The Options Desk: expiries and lot sizes, the chain around the price (premium, implied volatility, delta, open interest), the contract an entry would buy with its Greeks, time decay, break-even and charges. Reads only |
 | **india-timemachine** | Replays the rest of the session 10,000 times from the instrument's own last 60 days of 5-minute bars, plus every real past session, and gives one honest verdict |
 | **india-budget** | Sizes in whole shares or whole lots inside your max loss per trade (Zerodha's charges included), position cap, max order and cash or estimated MCX margin |
 | **india-risk** | Checks every order against your limits: stop required, max loss, reward:risk, daily loss, trades a day, the IST entry window, holidays, duplicates. PASS or BLOCK |
@@ -75,11 +96,31 @@ and are the tests' expected values.
 7. **Broker** (paper): the ticket, your "yes", a simulated fill.
 8. **Alerts**: the stop rang at 10:50. The time machine had said the odds leaned that way.
 
+**With an option** (`/india-entry RELIANCE --option CE`): at the same 09:40
+trigger it picks RELIANCE26DEC1280CE (at the money, 29 Dec expiry, lot 500)
+at ₹32.95 in the same bar (implied volatility 25.2%, delta 0.56). The exit
+plan maps RELIANCE's stop 1,276.40 and target 1,299.50 to premiums 28.80
+and 42.15: ₹2,075 a lot at risk. The ₹500 max loss refuses even one lot;
+with ₹3,000 it sizes 1 lot as a LIMIT buy at 33.30 (Kite quantity 500
+shares) with an SL stop, and india-risk still BLOCKS it until you set
+`"allow_options": true` yourself. Writing (selling) options is always blocked.
+
 For commodities: the same ₹500 max loss refuses a full CRUDEOIL lot (₹100 a
 lot per ₹1 move, a 16-point stop = ₹1,600) and sizes 2 lots of CRUDEOILM
 instead. MCX contracts roll to the next month 3 days before expiry, and the
 MCX close moves between 23:30 and 23:55 with US daylight saving time. The
-tools work that out.
+tools work that out, and `--or-start us-open` starts the opening range at
+each commodity's US open (crude: 18:30 IST in US summer, 19:30 in winter).
+
+## Your time zone, several watches, notifications
+
+- `"display_tz": "Africa/Nairobi"` in the config (or `TRADER_INDIA_TZ`) shows
+  every time as `15:55 EAT/18:25 IST`. Flags still take India time.
+- `entry.py watch CRUDEOILM,GOLDM,SILVERM --interval 1,5` watches all of them
+  on both bar sizes, saves each trigger to `trader-india/entries/`, and
+  `/india-exit --from GOLDM` plans the one you choose.
+- Triggers and alerts show a desktop notification with a sound (macOS, or
+  Linux with notify-send). `"notify": false` turns it off.
 
 ## Data, and what it cannot do
 
@@ -98,7 +139,10 @@ tools work that out.
 - **Charges** are Zerodha's published rates (read 2026-12-16), editable in
   the config. **MCX margin** is an estimate (15% of the contract value); the
   real SPAN margin changes daily.
-- **Long only, intraday (MIS), no options**, unless you change the config.
+- **Buying only, intraday (MIS).** Options are off until you set
+  `"allow_options": true`, and then only bought, never written. An
+  option's price is its last trade from free candles: Upstox's option chain
+  and live quotes need a login. Greeks are Black-Scholes estimates.
 
 ## Going live with Zerodha Kite
 
@@ -122,9 +166,10 @@ Offline: the tests run on real saved bars in `tests/fixtures/` and never touch t
 
 This is education and tooling. It is not investment advice and not
 SEBI-registered research. A PASS from the risk manager is a rules check, not
-a recommendation, and a simulation is not a prediction. SEBI's own study
+a recommendation, and a simulation is not a prediction. SEBI's own studies
 found that about 7 in 10 individual intraday equity traders lost money in
-FY2022-23. Trade only money you can afford to lose.
+FY2022-23, and 91% of individual F&O traders lost money in FY25, most of it
+in options. Trade only money you can afford to lose.
 
 ## Licence
 
