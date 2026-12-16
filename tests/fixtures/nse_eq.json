@@ -1,0 +1,102 @@
+{
+ "source": "Upstox NSE instruments subset, 2026-12-16",
+ "fetched_at": 0,
+ "items": {
+  "RELIANCE": {
+   "key": "NSE_EQ|INE002A01018",
+   "name": "RELIANCE INDUSTRIES LTD",
+   "short": "Reliance Industries",
+   "isin": "INE002A01018",
+   "tick": 0.1,
+   "type": "NORMAL"
+  },
+  "HDFCBANK": {
+   "key": "NSE_EQ|INE040A01034",
+   "name": "HDFC BANK LTD",
+   "short": "HDFC Bank",
+   "isin": "INE040A01034",
+   "tick": 0.05,
+   "type": "NORMAL"
+  },
+  "TCS": {
+   "key": "NSE_EQ|INE467B01029",
+   "name": "TATA CONSULTANCY SERV LT",
+   "short": "TCS",
+   "isin": "INE467B01029",
+   "tick": 0.1,
+   "type": "NORMAL"
+  },
+  "INFY": {
+   "key": "NSE_EQ|INE009A01021",
+   "name": "INFOSYS LIMITED",
+   "short": "Infosys",
+   "isin": "INE009A01021",
+   "tick": 0.1,
+   "type": "NORMAL"
+  },
+  "M&M": {
+   "key": "NSE_EQ|INE101A01026",
+   "name": "MAHINDRA & MAHINDRA LTD",
+   "short": "Mahindra & Mahindra",
+   "isin": "INE101A01026",
+   "tick": 0.1,
+   "type": "NORMAL"
+  },
+  "BAJAJ-AUTO": {
+   "key": "NSE_EQ|INE917I01010",
+   "name": "BAJAJ AUTO LIMITED",
+   "short": "Bajaj Auto",
+   "isin": "INE917I01010",
+   "tick": 1.0,
+   "type": "NORMAL"
+  },
+  "SBIN": {
+   "key": "NSE_EQ|INE062A01020",
+   "name": "STATE BANK OF INDIA",
+   "short": "SBI",
+   "isin": "INE062A01020",
+   "tick": 0.1,
+   "type": "NORMAL"
+  },
+  "ICICIBANK": {
+   "key": "NSE_EQ|INE090A01021",
+   "name": "ICICI BANK LTD.",
+   "short": "ICICI Bank",
+   "isin": "INE090A01021",
+   "tick": 0.1,
+   "type": "NORMAL"
+  },
+  "ITC": {
+   "key": "NSE_EQ|INE154A01025",
+   "name": "ITC LTD",
+   "short": "ITC",
+   "isin": "INE154A01025",
+   "tick": 0.05,
+   "type": "NORMAL"
+  },
+  "TATASTEEL": {
+   "key": "NSE_EQ|INE081A01020",
+   "name": "TATA STEEL LIMITED",
+   "short": "Tata Steel",
+   "isin": "INE081A01020",
+   "tick": 0.01,
+   "type": "NORMAL"
+  },
+  "NIFTYBEES": {
+   "key": "NSE_EQ|INF204KB14I2",
+   "name": "NIP IND ETF NIFTY BEES",
+   "short": "Nippon Nifty 50 ETF",
+   "isin": "INF204KB14I2",
+   "tick": 0.01,
+   "type": "NORMAL"
+  },
+  "GOLDBEES": {
+   "key": "NSE_EQ|INF204KB17I5",
+   "name": "NIP IND ETF GOLD BEES",
+   "short": "Nippon Gold BeES ETF",
+   "isin": "INF204KB17I5",
+   "tick": 0.01,
+   "type": "NORMAL"
+  }
+ }
+}

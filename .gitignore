@@ -1,0 +1,6 @@
+# your trading state, config, cache and logs: never commit these
+trader-india/
+__pycache__/
+*.pyc
+.DS_Store
+.env

@@ -1,0 +1,54 @@
+{
+  "capital_inr": 100000,
+  "cash_buffer_pct": 10,
+  "max_position_pct": 75,
+  "max_order_inr": 80000,
+  "min_order_inr": 500,
+  "max_loss_per_trade_inr": 500,
+  "max_daily_loss_inr": 1500,
+  "max_trades_per_day": 3,
+  "max_orders_per_day": 10,
+  "min_reward_risk": 1.0,
+  "require_stop": true,
+  "include_charges": true,
+  "nse": {
+    "or_minutes": 15,
+    "no_entries_before": "09:30",
+    "no_entries_after": "14:45",
+    "flat_by": "15:10"
+  },
+  "mcx": {
+    "or_minutes": 15,
+    "no_entries_before_minutes_after_open": 15,
+    "no_entries_after_minutes_before_close": 60,
+    "flat_by_minutes_before_close": 30,
+    "rollover_days": 3,
+    "margin_pct_estimate": 15
+  },
+  "product": "MIS",
+  "broker": "kite",
+  "paper": true,
+  "blocked": [],
+  "allow_short": false,
+  "allow_options": false,
+  "allow_margin": false,
+  "stop_order": "SL",
+  "stop_limit_buffer_pct": 0.5,
+  "charges": {
+    "brokerage_pct": 0.03,
+    "brokerage_cap_inr": 20,
+    "nse_stt_sell_pct": 0.025,
+    "nse_txn_pct": 0.00307,
+    "nse_stamp_buy_pct": 0.003,
+    "mcx_ctt_sell_pct": 0.01,
+    "mcx_txn_pct": 0.0021,
+    "mcx_stamp_buy_pct": 0.002,
+    "sebi_per_crore_inr": 10,
+    "gst_pct": 18
+  },
+  "holidays": {
+    "nse": {},
+    "mcx_closed": {},
+    "mcx_evening_only": {}
+  }
+}
