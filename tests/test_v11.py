@@ -311,3 +311,31 @@ class AfterHours(unittest.TestCase):
             self.assertIn("Wed 16 Dec close", how)
         finally:
             opt.bars_of, m.daily_bars = saved
+
+
+class YahooDailyLastClose(unittest.TestCase):
+    """Yahoo leaves the latest daily close empty; the scanner takes it from meta."""
+
+    def test_latest_session_is_not_lost(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("scan", os.path.join(helpers.ROOT, "india-scanner", "scan.py"))
+        scan = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(scan)
+        day = lambda d, hh, mm, ss=0: int(dt.datetime(2026, 12, d, hh, mm, ss, tzinfo=m.IST).timestamp())
+        body = {"spark": {"result": [{"symbol": "RELIANCE.NS", "response": [{
+            "timestamp": [day(14, 9, 15), day(15, 9, 15), day(16, 9, 15)],
+            "indicators": {"quote": [{"close": [1283.7, 1271.0, None]}]},
+            "meta": {"regularMarketPrice": 1240.0, "regularMarketTime": day(16, 15, 39, 11),
+                     "regularMarketVolume": 100}}]}]}}
+        saved = m.http_get
+        m.http_get = lambda *x, **k: json.dumps(body)
+        try:
+            out, failed = scan.spark(["RELIANCE"], "3mo", "1d", 0)
+        finally:
+            m.http_get = saved
+        d = out["RELIANCE"]
+        self.assertEqual(d["c"], [1283.7, 1271.0, 1240.0])
+        self.assertEqual(d["t"][-1].date(), dt.date(2026, 12, 16))
+        t, c = [], []
+        scan.last_close_from_meta(t, c, {"regularMarketPrice": 5.0, "regularMarketTime": day(16, 10, 0)}, "5m")
+        self.assertEqual(c, [])

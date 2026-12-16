@@ -126,6 +126,22 @@ def setups(closes):
 # --------------------------------------------------------------------------
 # Yahoo spark (NSE)
 
+def last_close_from_meta(t, c, meta, interval):
+    """Yahoo's daily series leaves the latest session's close empty and puts
+    it in meta (regularMarketPrice at regularMarketTime). Without it every
+    daily scan is a session behind. Adds that close when its day is missing.
+    (During the session the scanner drops today's bar anyway.)"""
+    if interval != "1d":
+        return
+    px, ts = meta.get("regularMarketPrice"), meta.get("regularMarketTime")
+    if not px or not ts:
+        return
+    when = dt.datetime.fromtimestamp(ts, m.IST)
+    if not t or t[-1].date() < when.date():
+        t.append(when.replace(hour=9, minute=15, second=0, microsecond=0))
+        c.append(float(px))
+
+
 def spark(symbols, rng, interval, pause):
     """{SYM: {"t": [...], "c": [...], "price", "volume"}} for NSE symbols."""
     out, failed = {}, []
@@ -160,6 +176,7 @@ def spark(symbols, rng, interval, pause):
                     t.append(dt.datetime.fromtimestamp(ts, m.IST))
                     c.append(float(cl))
             meta = resp.get("meta") or {}
+            last_close_from_meta(t, c, meta, interval)
             out[sym] = {"t": t, "c": c, "price": meta.get("regularMarketPrice"), "volume": meta.get("regularMarketVolume") or 0}
         if pause and i + SPARK_MAX < len(symbols):
             time.sleep(pause)
