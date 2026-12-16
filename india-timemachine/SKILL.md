@@ -1,7 +1,7 @@
 ---
 name: india-timemachine
 description: >-
-  Time Machine for NSE stocks, NSE options and MCX futures. Replays every possible outcome
+  Time Machine for NSE stocks, NSE and MCX options and MCX futures. Replays every possible outcome
   of a trade before you risk a rupee: 10,000 simulated sessions plus every
   past time the setup fired. Takes the plan from india-exit (entry, stop,
   target), rebuilds the rest of the day 10,000 times from the instrument's
@@ -43,7 +43,8 @@ bars), `--offline FILE` (saved bars), `--now` (IST).
 ## Options
 
 For an option plan the replays move the stock or index that triggered it
-(its own 60 days of bars) and reprice the option with Black-Scholes at
+(its own 60 days of bars) and reprice the option with Black-Scholes (Black-76 for an MCX option, which is
+on a future) at
 every bar: the entry's implied volatility held fixed, the time to expiry
 shrinking bar by bar. So time decay is in it; a change in volatility is
 not. The premium stop and target become underlying levels that drift a

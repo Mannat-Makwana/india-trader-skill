@@ -85,6 +85,9 @@ def render_ticket(order, idx, total, cfg, now):
     if order["segment"] == "NFO":
         where = " (NSE option, %s shares a lot = %s shares)" % (m.group_in(str(order.get("lot_size"))),
                                                                 m.group_in(str(order["qty"] * int(order.get("lot_size") or 1))))
+    elif order["segment"] == "MCXO":
+        where = " (MCX option, a lot is %s; ₹1 on the premium is %s a lot)" % (
+            order.get("lot_desc") or "?", m.inr(float(order.get("lot_size") or 1), 0))
     else:
         where = " (%s)" % order["contract"] if order.get("contract") else " (NSE)"
     lines.append("  %s %d %s %s%s, %s, %s, good for today" % (
@@ -117,7 +120,7 @@ def render_ticket(order, idx, total, cfg, now):
             if ks:
                 lines.append("  and, after the fill, place_order again with exactly:")
                 lines.append("    " + json.dumps(ks))
-            if order["segment"] == "MCX":
+            if order["segment"] in ("MCX", "MCXO"):
                 lines.append("  MCX: confirm the tradingsymbol and that Kite's quantity counts lots with search_instruments first.")
             if order["segment"] == "NFO":
                 lines.append("  NFO: confirm the tradingsymbol with search_instruments first; Kite's quantity for an option "
@@ -205,20 +208,22 @@ def day_line(pf, day):
 def apply_fill(pf, sym, seg, side, qty, price, pv, cfg, day=None):
     pos = pf["positions"].get(sym) or {"qty": 0, "avg": 0.0, "segment": seg, "point_value": pv, "margin": 0.0}
     mp = float((cfg.get("mcx") or {}).get("margin_pct_estimate", 15)) / 100.0
+    paid = seg == "NSE" or m.is_option_seg(seg)  # shares and option premiums are paid in full
+    mult = pv if m.is_option_seg(seg) else 1     # an option: lots x (rupees a lot per ₹1) x premium
     if side == "buy":
         newq = pos["qty"] + qty
         pos["avg"] = (pos["avg"] * pos["qty"] + price * qty) / newq if newq else 0.0
-        if seg in ("NSE", "NFO"):  # an option's premium is paid in full: lots x lot size x price
-            pf["cash"] -= qty * price * (pv if seg == "NFO" else 1)
+        if paid:
+            pf["cash"] -= qty * price * mult
         else:
             mg = qty * price * pv * mp
             pos["margin"] = pos.get("margin", 0.0) + mg
             pf["cash"] -= mg
         pos["qty"] = newq
     else:
-        book_result(pf, seg, pos, qty, price, pv if seg in ("NFO", "MCX") else 1, cfg, day)
-        if seg in ("NSE", "NFO"):
-            pf["cash"] += qty * price * (pv if seg == "NFO" else 1)
+        book_result(pf, seg, pos, qty, price, pv if seg != "NSE" else 1, cfg, day)
+        if paid:
+            pf["cash"] += qty * price * mult
         else:
             frac = qty / float(pos["qty"]) if pos["qty"] else 1.0
             mg = pos.get("margin", 0.0) * frac
@@ -330,7 +335,7 @@ def cmd_result(a, cfg, now):
     if a.filled_qty:
         ev.update(filled_qty=a.filled_qty, filled_price=a.filled_price)
         fq = int(a.filled_qty)
-        if o["segment"] == "NFO":  # Kite reports an option's quantity in shares
+        if o["segment"] == "NFO":  # Kite reports an NSE option's quantity in shares (MCX: lots already)
             lot = int(o.get("lot_size") or 1)
             if fq % lot:
                 raise m.TraderError("%d shares is not a whole number of %s-share lots: check the fill in Kite" % (fq, lot))
@@ -376,9 +381,9 @@ def cmd_flatten(a, cfg, now):
     if qty <= 0:
         raise m.TraderError("nothing to flatten: no %s position in trader-india/portfolio.json (give --qty from the broker's positions)" % sym)
     inst = m.instrument_for(sym, seg, now.date(), cfg, contract=a.contract)
-    lot = int(inst.get("lot_size") or 1) if seg == "NFO" else 1
+    lot = m.kite_lot(seg, inst.get("lot_size"))
     otype, lim = "MARKET", None
-    if seg == "NFO":  # no market orders on options: a limit well under the last price, so it fills
+    if m.is_option_seg(seg):  # no market orders on options: a limit well under the last price, so it fills
         last = a.price
         if last is None:
             raise m.TraderError("an option is sold with a LIMIT order: give --price (its last price; the limit goes 5%% under it)")

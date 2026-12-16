@@ -163,13 +163,18 @@ def make_plan(e, stop_spec, target_spec, cfg, flat_by=None, bars=None, now=None)
     typ = opt["type"]
     K = float(opt["strike"])
     otick = float(opt.get("tick") or 0.05)
-    lot = int(opt["lot_size"])
+    lot = float(opt["lot_size"])
+    lot = int(lot) if lot == int(lot) else lot
     prem = float(opt["premium"])
     t0 = m.at(day, e["trigger_time"]) if e.get("trigger_time") else (now or m.now_ist())
-    T = m.years_to_expiry(t0, opt["expiry"])
+    T = m.opt_T(t0, opt)
     rf = m.risk_free(cfg)
+    fut = bool(opt.get("on_future"))
     S = float(e["price"])
-    iv = opt.get("iv") or m.implied_vol(prem, S, K, T, rf, typ)
+    # An MCX option on another month's future: that future sits a steady gap
+    # from the watched one; the levels move by the same amount.
+    gap = float(opt["underlying_price"]) - S if opt.get("underlying_price") is not None else 0.0
+    iv = opt.get("iv") or m.implied_vol(prem, S + gap, K, T, rf, typ, fut)
     if kind == "prem":
         pstop = m.to_tick(prem * (1 - val / 100.0), otick, "down")
         prisk = prem - pstop
@@ -179,9 +184,9 @@ def make_plan(e, stop_spec, target_spec, cfg, flat_by=None, bars=None, now=None)
             raise m.TraderError("with a prem:X stop the target is in R (e.g. 2R) on the premium")
         u = {"entry": S, "direction": e.get("direction"), "tick": float(e.get("tick") or 0.05)}
         if iv:
-            us = m.underlying_at(pstop, S, K, T, rf, iv, typ)
-            ut = m.underlying_at(ptarget, S, K, T, rf, iv, typ)
-            u.update(stop=round(us, 2) if us else None, target=round(ut, 2) if ut else None,
+            us = m.underlying_at(pstop, S + gap, K, T, rf, iv, typ, fut)
+            ut = m.underlying_at(ptarget, S + gap, K, T, rf, iv, typ, fut)
+            u.update(stop=round(us - gap, 2) if us else None, target=round(ut - gap, 2) if ut else None,
                      stop_detail="where the premium would be %s now" % m.px(pstop, otick), target_rule="where it would be %s now" % m.px(ptarget, otick))
         sdetail = "%g%% off the premium %s" % (val, m.px(prem, otick))
         trule = "%gR on the premium" % tv
@@ -191,10 +196,11 @@ def make_plan(e, stop_spec, target_spec, cfg, flat_by=None, bars=None, now=None)
             raise m.TraderError("the entry premium %s is at or under its value if exercised now, so its volatility cannot be read: "
                                 "use a stop on the premium, e.g. --stop prem:30" % m.px(prem, otick))
         u = underlying_levels(e, kind, val, tk, tv, bars, sess)
-        pstop = m.to_tick(m.bs_price(u["stop"], K, T, rf, iv, typ), otick, "down")
-        ptarget = m.to_tick(m.bs_price(u["target"], K, T, rf, iv, typ), otick, "half")
-        sdetail = "the premium if %s is at %s now (%s); Black-Scholes at %.1f%% volatility" % (
-            e["symbol"], m.px(u["stop"], u["tick"]), u["stop_detail"], iv * 100)
+        pstop = m.to_tick(m.bs_price(u["stop"] + gap, K, T, rf, iv, typ, fut), otick, "down")
+        ptarget = m.to_tick(m.bs_price(u["target"] + gap, K, T, rf, iv, typ, fut), otick, "half")
+        sdetail = "the premium if %s is at %s now (%s); %s at %.1f%% volatility" % (
+            e["symbol"], m.px(u["stop"], u["tick"]), u["stop_detail"], "Black-76 (an option on a future)" if fut else "Black-Scholes",
+            iv * 100)
         trule = "the premium if %s is at %s now (%s)" % (e["symbol"], m.px(u["target"], u["tick"]), u["target_rule"])
         stop_rule = kind if kind not in ("price", "pct", "atr") else "%s:%g" % (kind, val)
     if pstop >= prem or ptarget <= prem:
@@ -203,14 +209,18 @@ def make_plan(e, stop_spec, target_spec, cfg, flat_by=None, bars=None, now=None)
     prisk = round(prem - pstop, 6)
     if prisk < MIN_RISK_TICKS * otick - 1e-9:
         raise m.TraderError("the premium stop is under %d ticks from the entry: too tight" % MIN_RISK_TICKS)
-    g = m.greeks(S, K, T, rf, iv, typ) if iv else {}
-    return dict(base, symbol=opt["symbol"], segment="NFO", exchange="NFO", name=opt.get("name"), contract=opt.get("contract"),
-                kite_symbol=opt.get("kite_symbol") or opt["symbol"], key=opt["key"], expiry=opt["expiry"], tick=otick,
-                point_value=lot, lot_size=lot, qty_unit="lots", unit="share", entry=prem, stop=pstop, stop_rule=stop_rule,
+    g = m.greeks(S + gap, K, T, rf, iv, typ, fut) if iv else {}
+    oseg = opt.get("segment") or "NFO"
+    return dict(base, symbol=opt["symbol"], segment=oseg, exchange=opt.get("exchange") or oseg, name=opt.get("name"),
+                contract=opt.get("contract"), kite_symbol=opt.get("kite_symbol") or opt["symbol"], key=opt["key"],
+                expiry=opt["expiry"], expiry_time=opt.get("expiry_time"), on_future=fut, lot_desc=opt.get("lot_desc"),
+                tick=otick, point_value=lot, lot_size=lot, qty_unit="lots",
+                unit=(opt.get("unit") or e.get("unit") or "unit") if oseg == "MCXO" else "share", entry=prem, stop=pstop, stop_rule=stop_rule,
                 stop_detail=sdetail, target=ptarget, target_r=round((ptarget - prem) / prisk, 2), target_rule=trule,
                 risk_per_unit=prisk, risk_pct=round(prisk / prem * 100, 2), risk_per_lot=round(prisk * lot, 2),
                 reward_risk=round((ptarget - prem) / prisk, 2), premium_at_risk_per_lot=round(prem * lot, 2),
                 underlying={"symbol": e["symbol"], "segment": e["segment"], "key": e.get("key"), "kind": e.get("kind"),
+                            "contract": e.get("contract"), "option_on": opt.get("underlying_contract"), "gap": round(gap, 4),
                             "direction": e.get("direction", "up"), "entry": S, "stop": u.get("stop"), "target": u.get("target"),
                             "tick": float(e.get("tick") or 0.05), "or_high": e.get("or_high"), "or_low": e.get("or_low")},
                 option={"type": typ, "strike": K, "iv": round(iv, 4) if iv else None, "delta": round(g["delta"], 3) if g else None,
@@ -223,7 +233,9 @@ def render(p):
     t = p["tick"]
     day = dt.date.fromisoformat(p["date"])
     seg = p["segment"]
-    if seg == "NFO":
+    if seg == "MCXO":
+        unit = "per %s of premium (%s a lot of %s)" % (p.get("unit") or "unit", m.inr(p["risk_per_lot"]), p.get("lot_desc") or "?")
+    elif seg == "NFO":
         unit = "a share of premium (%s a lot of %s)" % (m.inr(p["risk_per_lot"]), m.group_in(str(p["lot_size"])))
     elif seg == "NSE":
         unit = "a share"
@@ -231,7 +243,7 @@ def render(p):
         unit = "per %s (%s a lot)" % (p.get("unit") or "unit", m.inr(p["risk_per_lot"]))
     u = p.get("underlying")
     lines = ["Exit plan: %s, bought, %s, %s on %s-minute bars" % (
-        p["symbol"] + (" (%s)" % p["contract"] if p.get("contract") and seg != "NFO" else ""), p["date"],
+        p["symbol"] + (" (%s)" % p["contract"] if p.get("contract") and not m.is_option_seg(seg) else ""), p["date"],
         ("opening-range %s" % ("breakout" if not u or u["direction"] == "up" else "breakdown of %s" % u["symbol"]))
         if p["setup"] == "orb" else "level breakout", p["interval"])]
     if u:
@@ -250,11 +262,12 @@ def render(p):
     lines.append("  Risk          %s %s (%.2f%% of the entry)" % (m.px(p["risk_per_unit"], t), unit, p["risk_pct"]))
     lines.append("  Reward:risk   %s" % p["reward_risk"])
     lines.append("  Flat by       %s, win or lose: no overnight hold (MIS)" % m.say_hm(day, p["flat_by"]))
-    if seg == "NFO":
+    if m.is_option_seg(seg):
         o = p["option"]
         lines.append("  Option        %s%s, %s days to expiry; the whole premium, %s a lot, is the most one lot can lose."
                      % ("implied volatility %.1f%%, delta %.2f, " % (o["iv"] * 100, o["delta"]) if o.get("iv") else "",
-                        "time decay about %s a share a day" % m.inr(abs(o["theta_day"])) if o.get("theta_day") is not None else "",
+                        "time decay about %s a lot a day" % m.inr(abs(o["theta_day"]) * float(p["lot_size"]))
+                        if o.get("theta_day") is not None else "",
                         o["days_to_expiry"], m.inr(p["premium_at_risk_per_lot"])))
         lines.append("  The premium also falls with time and with volatility: the stop order sits on the premium, "
                      "so it can fill before %s reaches its stop." % u["symbol"])

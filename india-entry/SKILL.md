@@ -1,7 +1,7 @@
 ---
 name: india-entry
 description: >-
-  Entry Timer for NSE stocks, NSE options and MCX futures. Watches a setup
+  Entry Timer for NSE stocks, NSE and MCX options and MCX futures. Watches a setup
   bar by bar and tells you the moment to get in. Reads free Upstox 1- or
   5-minute candles, builds the opening range (the first 15 minutes, or from
   a time you give, or the US open of a commodity) and calls the entry on the

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""india-entry: the Entry Timer for NSE stocks, NSE options and MCX futures.
+"""india-entry: the Entry Timer for NSE stocks, NSE and MCX options and MCX futures.
 
 Watches a setup bar by bar and calls the entry on the first COMPLETED bar
 that CLOSES above the opening-range high (or a level you give). You only
@@ -16,6 +16,7 @@ buying a put is still buying. It never places an order.
   entry.py check RELIANCE --option CE         buy the at-the-money call when RELIANCE breaks up
   entry.py check NIFTY --option PE --strike otm1 --expiry next
   entry.py check RELIANCE26DEC1280CE          a breakout on the option's own premium chart
+  entry.py watch CRUDEOILM --option CE        MCX: buy a crude mini call (on the future) at the breakout
   entry.py watch RELIANCE --until 14:45       one line per closed bar
   entry.py watch CRUDEOILM,GOLDM,SILVERM --interval 1,5 --or-start 18:00
                                               one process, every symbol on 1- and 5-minute bars
@@ -158,17 +159,27 @@ def option_side(a, inst):
         return None, "up"
     if typ not in ("CE", "PE"):
         raise m.TraderError('--option "%s": use CE (a call, for a move up) or PE (a put, for a move down)' % a.option)
-    if inst["segment"] == "MCX":
-        raise m.TraderError("--option is for NSE stocks and indices; MCX is covered through its futures")
-    if inst["segment"] == "NFO":
+    if m.is_option_seg(inst["segment"]):
         raise m.TraderError("%s is already an option: drop --option (its own premium chart is the signal)" % inst["symbol"])
     return typ, "up" if typ == "CE" else "down"
 
 
 def pick_option(inst, spot, typ, day, cfg, strike=None, expiry=None):
-    """-> (option instrument, note) for the underlying at this price."""
-    exp, note = m.choose_expiry(inst["symbol"], day, cfg, expiry)
-    rows = [x for x in m.option_rows(inst["symbol"]) if x["expiry"] == exp and x["type"] == typ]
+    """-> (option instrument, note) for the underlying at this price. On MCX
+    it prefers the options written on the very future being watched, so the
+    trigger price is the price the option is on."""
+    rows_all = [x for x in m.option_rows(inst["symbol"]) if x["type"] == typ and x["expiry"] >= day]
+    same = [x for x in rows_all if inst["segment"] == "MCX" and x.get("ukey") == inst.get("key")]
+    if same and not expiry:
+        gap = int((cfg.get("options") or {}).get("min_days_to_expiry", 2))
+        exps = sorted({x["expiry"] for x in same})
+        ok = [e for e in exps if (e - day).days >= gap] or exps
+        exp, note = ok[0], None
+        if ok[0] != exps[0]:
+            note = "the %s expiry is under %d days away: using %s" % (exps[0].isoformat(), gap, ok[0].isoformat())
+    else:
+        exp, note = m.choose_expiry(inst["symbol"], day, cfg, expiry)
+    rows = [x for x in rows_all if x["expiry"] == exp]
     k = m.choose_strike(rows, spot, typ, strike or (cfg.get("options") or {}).get("strike", "atm"))
     row = [x for x in rows if x["strike"] == k][0]
     return m.option_inst(row, inst["symbol"], day), note
@@ -179,17 +190,31 @@ def attach_option(r, inst, typ, a, cfg, now):
     and read its premium in the same bar (Upstox option candles)."""
     day = now.date()
     oi, note = pick_option(inst, r["price"], typ, day, cfg, a.strike, a.expiry)
+    S = r["price"]
+    start = m.at(day, r["bar_start"])
+    if oi.get("on_future") and oi.get("underlying_key") and oi["underlying_key"] != inst.get("key"):
+        # the option is on another month's future: price it off that future's same bar
+        try:
+            fb, _ = m.bar_at(m.upstox_intraday(oi["underlying_key"], r["interval"]), start)
+            if fb is not None:
+                S = fb[4]
+                note = ((note + "; ") if note else "") + "it is written on %s, at %s in the same bar" % (
+                    oi.get("underlying_contract") or "another future", m.px(S, inst["tick"]))
+        except m.TraderError:
+            note = ((note + "; ") if note else "") + "it is written on %s; that future's price could not be read" % (
+                oi.get("underlying_contract") or "another future")
     if a.option_offline:
         obars = m.load_offline(a.option_offline, oi["symbol"], day)
     else:
         obars = m.upstox_intraday(oi["key"], r["interval"])
-    start = m.at(day, r["bar_start"])
     b, stale = m.bar_at(obars, start)
     trig = m.at(day, r["trigger_time"])
     o = {"symbol": oi["symbol"], "contract": oi["contract"], "key": oi["key"], "name": oi["name"],
          "underlying": inst["symbol"], "strike": oi["strike"], "type": typ, "expiry": oi["expiry"],
          "monthly": oi["monthly"], "lot_size": oi["lot_size"], "tick": oi["tick"], "kite_symbol": oi["kite_symbol"],
-         "expiry_note": note}
+         "expiry_note": note, "segment": oi["segment"], "exchange": oi["exchange"], "on_future": oi.get("on_future", False),
+         "expiry_time": oi.get("expiry_time"), "lot_desc": oi.get("lot_desc"), "unit": oi.get("unit"), "underlying_key": oi.get("underlying_key"),
+         "underlying_contract": oi.get("underlying_contract"), "underlying_price": S}
     if b is None:
         o["error"] = "no %s trade today by the %s bar: too thin to trade" % (oi["symbol"], r["bar_start"])
         r["option"] = o
@@ -197,12 +222,13 @@ def attach_option(r, inst, typ, a, cfg, now):
     today = [x for x in obars if x[0].date() == day and x[0] <= start]
     o.update(premium=b[4], premium_bar=m.clock(b[0]), premium_stale=stale,
              volume_today=sum(x[5] for x in today), oi=b[6] if len(b) > 6 else None)
-    T = m.years_to_expiry(trig, oi["expiry"])
+    T = m.opt_T(trig, oi)
     rf = m.risk_free(cfg)
-    iv = m.implied_vol(b[4], r["price"], oi["strike"], T, rf, typ)
+    fut = bool(oi.get("on_future"))
+    iv = m.implied_vol(b[4], S, oi["strike"], T, rf, typ, fut)
     o["days_to_expiry"] = round(T * 365, 2)
     if iv:
-        g = m.greeks(r["price"], oi["strike"], T, rf, iv, typ)
+        g = m.greeks(S, oi["strike"], T, rf, iv, typ, fut)
         o.update(iv=round(iv, 4), delta=round(g["delta"], 3), theta_day=round(g["theta_day"], 2), gamma=round(g["gamma"], 5))
     else:
         o["iv_note"] = "the premium is at or under its value if exercised now: implied volatility cannot be read from it"
@@ -264,13 +290,17 @@ def render(r, inst):
             if o.get("error"):
                 lines.append("Option %s: %s." % (o["symbol"], o["error"]))
             else:
-                lines.append("Option to buy: %s (%s). Premium %s in the same bar%s; lot %s shares = %s a lot." % (
+                lot_words = ("lot %s = %s a lot" % (o.get("lot_desc"), m.inr(o["premium"] * o["lot_size"]))
+                             if o.get("segment") == "MCXO" else
+                             "lot %s shares = %s a lot" % (m.group_in(str(o["lot_size"])), m.inr(o["premium"] * o["lot_size"])))
+                lines.append("Option to buy: %s (%s). Premium %s in the same bar%s; %s." % (
                     o["symbol"], o["name"], m.px(o["premium"], o["tick"]),
                     " (its last trade was the %s bar: thin)" % m.say_hm(day, o["premium_bar"]) if o.get("premium_stale") else "",
-                    m.group_in(str(o["lot_size"])), m.inr(o["premium"] * o["lot_size"])))
+                    lot_words))
                 if o.get("iv"):
-                    lines.append("  Implied volatility %.1f%%, delta %.2f, time decay about %s a share a day; %s days to expiry." % (
-                        o["iv"] * 100, o["delta"], m.inr(abs(o["theta_day"])), o["days_to_expiry"]))
+                    lines.append("  Implied volatility %.1f%%, delta %.2f, time decay about %s a day on the premium (%s a lot); "
+                                 "%s days to expiry." % (o["iv"] * 100, o["delta"], m.inr(abs(o["theta_day"])),
+                                                        m.inr(abs(o["theta_day"]) * o["lot_size"]), o["days_to_expiry"]))
                 elif o.get("iv_note"):
                     lines.append("  " + o["iv_note"] + ".")
                 if o.get("expiry_note"):
@@ -619,7 +649,7 @@ def cmd_list(a, cfg):
 
 def main(argv=None):
     m.stdout_utf8()
-    p = argparse.ArgumentParser(description="Entry Timer: NSE stocks, NSE options and MCX futures. You only ever buy.")
+    p = argparse.ArgumentParser(description="Entry Timer: NSE stocks, NSE and MCX options and MCX futures. You only ever buy.")
     sub = p.add_subparsers(dest="cmd", required=True)
     for name in ("check", "watch", "watchlist", "list"):
         s = sub.add_parser(name)
@@ -633,7 +663,7 @@ def main(argv=None):
             s.add_argument("--level", type=float)
             s.add_argument("--contract", help="an MCX contract, e.g. CRUDEOIL27JANFUT")
             s.add_argument("--next", action="store_true", help="MCX: the next contract month")
-            s.add_argument("--option", help="CE or PE: buy an option on this NSE stock or index when it triggers")
+            s.add_argument("--option", help="CE or PE: buy an option on this NSE stock or index, or MCX commodity, when it triggers")
             s.add_argument("--strike", help="atm (default), itm1, otm1, ... or a strike price")
             s.add_argument("--expiry", help="near (default), next, or YYYY-MM-DD")
             s.add_argument("--option-offline", help="saved option bars (a file or a folder of SYMBOL.json)")

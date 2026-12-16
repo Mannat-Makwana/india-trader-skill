@@ -124,8 +124,8 @@ def check_orders(orders, cfg, now, pf, log):
         if ot == "LIMIT" and not o.get("limit_price"):
             blocks.append("format: a LIMIT order needs a limit price")
         k = o.get("kite") or {}
-        lot = int(o.get("lot_size") or plan.get("point_value") or 1) if seg == "NFO" else 1
-        kq = qty * lot  # Kite counts an option in shares, an MCX future in lots
+        lot = m.kite_lot(seg, o.get("lot_size") or plan.get("point_value"))
+        kq = qty * lot  # Kite counts an NSE option in shares, MCX futures and options in lots
         if not k:
             blocks.append("format: no kite order to send")
         else:
@@ -140,20 +140,22 @@ def check_orders(orders, cfg, now, pf, log):
         if ks:
             if ks.get("transaction_type") != "SELL" or ks.get("quantity") != kq:
                 blocks.append("format: the stop-loss order must SELL the same quantity")
-            if seg == "NFO" and ks.get("order_type") == "SL-M":
-                blocks.append("format: NSE takes no SL-M orders on options: use SL (a trigger and a limit)")
+            if m.is_option_seg(seg) and ks.get("order_type") == "SL-M":
+                blocks.append("format: an option's stop is an SL order (a trigger and a limit), not SL-M")
             if ks.get("order_type") not in ("SL", "SL-M"):
                 blocks.append("format: the stop-loss order must be SL or SL-M")
             elif ks.get("order_type") == "SL" and not (ks.get("price") and ks["price"] <= ks.get("trigger_price", 0)):
                 blocks.append("format: an SL sell needs a limit price at or under its trigger")
         # asset
-        if seg not in ("NSE", "MCX", "NFO"):
-            blocks.append("asset: only NSE stocks, NSE options and MCX futures")
+        if seg not in ("NSE", "MCX", "NFO", "MCXO"):
+            blocks.append("asset: only NSE stocks, NSE options, MCX futures and MCX options")
+        elif seg == "MCXO" and (m.parse_option(sym) or {}).get("u") not in m.COMMODITIES:
+            blocks.append("asset: %s is not an option on a supported non-agri MCX commodity" % sym)
         elif seg == "MCX" and sym not in m.COMMODITIES:
             blocks.append("asset: %s is not a supported non-agri MCX future" % sym)
         elif seg == "NSE" and sym in m.INDICES:
             blocks.append("asset: %s is an index: it cannot be bought (trade its options)" % sym)
-        is_option = seg == "NFO" or bool(OPTION_RE.search(str(o.get("tradingsymbol") or "")))
+        is_option = m.is_option_seg(seg) or bool(OPTION_RE.search(str(o.get("tradingsymbol") or "")))
         if is_option and not cfg.get("allow_options"):
             blocks.append('asset: options are off: set "allow_options": true in your config to trade them')
         # entry or exit
@@ -185,7 +187,8 @@ def check_orders(orders, cfg, now, pf, log):
             if sym in [str(x).upper() for x in cfg.get("blocked") or []]:
                 soft.append("blocked: %s is on your blocked list" % sym)
             value = qty * entry * pv
-            need = value if seg in ("NSE", "NFO") else value * float((cfg.get("mcx") or {}).get("margin_pct_estimate", 15)) / 100.0
+            paid_in_full = seg == "NSE" or m.is_option_seg(seg)  # shares and option premiums; MCX futures need margin
+            need = value if paid_in_full else value * float((cfg.get("mcx") or {}).get("margin_pct_estimate", 15)) / 100.0
             if seg == "NSE" and cfg.get("allow_margin"):
                 need = value / 5.0
             info.update(value=round(value, 2), cash_needed=round(need, 2))
@@ -193,14 +196,18 @@ def check_orders(orders, cfg, now, pf, log):
                 soft.append("size: %s is under your minimum order %s" % (m.inr(value), m.inr(cfg["min_order_inr"], 0)))
             if need > float(cfg["max_order_inr"]):
                 soft.append("size: %s %s is over your max order %s" % (
-                    m.inr(need), {"NSE": "order", "NFO": "of premium"}.get(seg, "estimated margin"), m.inr(cfg["max_order_inr"], 0)))
-            cur = held.get(sym, 0) * entry * pv * (1 if seg in ("NSE", "NFO") else need / value if value else 0)
-            if seg == "NFO":
+                    m.inr(need), {"NSE": "order", "NFO": "of premium", "MCXO": "of premium"}.get(seg, "estimated margin"),
+                    m.inr(cfg["max_order_inr"], 0)))
+            cur = held.get(sym, 0) * entry * pv * (1 if paid_in_full else need / value if value else 0)
+            if m.is_option_seg(seg):
                 oc = cfg.get("options") or {}
                 op = o.get("option") or {}
                 if ot != "LIMIT":
                     soft.append("options: buy an option with a LIMIT order (Zerodha blocks market orders on stock options, "
                                 "and a thin option can fill far from its last price)")
+                if seg == "MCXO" and o.get("expiry") and (dt.date.fromisoformat(o["expiry"]) - now.date()).days <= 1:
+                    warns.append("options: an MCX option held into expiry turns into a FUTURES position (devolvement) "
+                                 "with full futures margin: be flat well before then")
                 if o.get("expiry") == now.date().isoformat() and oc.get("no_expiry_day_entries", True):
                     soft.append("options: %s expires today; no new options on their expiry day (no_expiry_day_entries)" % sym)
                 if entry < float(oc.get("min_premium_inr", 2.0)) - 1e-9:
@@ -209,6 +216,7 @@ def check_orders(orders, cfg, now, pf, log):
                 if op.get("volume_today") is not None and float(op["volume_today"]) <= 0:
                     soft.append("liquidity: %s has not traded today" % sym)
                 elif op.get("oi") is not None and lot and float(op["oi"]) / lot < float(oc.get("min_oi_lots", 50)):
+                    # NSE reports open interest in shares (lot = shares a lot), MCX in lots (lot = 1)
                     warns.append("liquidity: open interest is only %d lots (under %s): the spread can be wide" % (
                         int(float(op["oi"]) / lot), oc.get("min_oi_lots", 50)))
                 elif op.get("oi") is None:
@@ -259,7 +267,7 @@ def check_orders(orders, cfg, now, pf, log):
             if daily_msg:
                 soft.append(daily_msg)
             # window
-            if seg in ("NSE", "MCX", "NFO"):
+            if seg in ("NSE", "MCX", "NFO", "MCXO"):
                 s, rules = m.seg_rules(cfg, seg, now.date())
                 if s.get("note"):
                     warns.append(s["note"])
@@ -281,8 +289,8 @@ def check_orders(orders, cfg, now, pf, log):
             if n_orders >= int(cfg["max_orders_per_day"]):
                 soft.append("daily limit: %d of %d orders already placed today" % (n_orders, cfg["max_orders_per_day"]))
         else:
-            s, rules = m.seg_rules(cfg, seg, now.date()) if seg in ("NSE", "MCX", "NFO") else ({}, None)
-            if rules is None and seg in ("NSE", "MCX", "NFO"):
+            s, rules = m.seg_rules(cfg, seg, now.date()) if seg in ("NSE", "MCX", "NFO", "MCXO") else ({}, None)
+            if rules is None and seg in ("NSE", "MCX", "NFO", "MCXO"):
                 warns.append("%s is closed today (%s): the exit cannot fill until it opens" % (seg, s.get("why")))
         if not cfg.get("paper", True):
             warns.append("LIVE account: paper is false in your config")

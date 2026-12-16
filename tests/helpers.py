@@ -32,7 +32,7 @@ def fresh_workdir():
     wd = os.environ["TRADER_INDIA_DIR"]
     shutil.rmtree(wd, ignore_errors=True)
     os.makedirs(os.path.join(wd, "cache"))
-    for f in ("nse_eq.json", "mcx_fut.json", "nse_fo.json"):
+    for f in ("nse_eq.json", "mcx_fut.json", "nse_fo.json", "mcx_opt.json"):
         shutil.copy(fixture(f), os.path.join(wd, "cache", f))
     return wd
 

@@ -1,7 +1,7 @@
 ---
 name: india-budget
 description: >-
-  Budget Manager for NSE stocks, NSE options and MCX futures. Sizes every
+  Budget Manager for NSE stocks, NSE and MCX options and MCX futures. Sizes every
   position to your capital and your max loss per trade, in rupees. Reads the
   plan from india-exit (entry, stop, target), finds the whole shares (NSE)
   or whole lots (MCX, options: the premium paid in full) that fit inside four limits (max loss per trade including

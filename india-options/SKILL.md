@@ -2,7 +2,8 @@
 name: india-options
 description: >-
   Options Desk for NSE stock and index options (RELIANCE, HDFCBANK, NIFTY,
-  BANKNIFTY, FINNIFTY, ...). Lists the coming expiries and lot sizes, shows
+  BANKNIFTY, FINNIFTY, ...) and MCX commodity options (CRUDEOIL, CRUDEOILM,
+  GOLDM, SILVERM, ...). Lists the coming expiries and lot sizes, shows
   the option chain around the price (premium, implied volatility, delta,
   open interest for calls and puts), picks the contract an entry would buy
   (at the money by default, the near expiry) and explains it: the cost of a
@@ -13,12 +14,13 @@ description: >-
   options, never writes them. Use when the user says "option chain", "which
   strike", "call or put", "CE", "PE", "NIFTY options", "weekly expiry",
   "lot size", "Greeks", "theta", "implied volatility", "is this option
-  liquid", or "what does RELIANCE 1280 CE cost".
+  liquid", "crude options", "gold mini call", or "what does RELIANCE 1280 CE
+  cost".
 ---
 
 # india-options
 
-The Options Desk explains an NSE option before anyone buys one. It reads
+The Options Desk explains an NSE or MCX option before anyone buys one. It reads
 the contract list and the last trades, then works out what the premium is
 made of and how it moves. It never buys, sells or sizes anything.
 
@@ -32,6 +34,9 @@ python3 "${CLAUDE_SKILL_DIR}/opt.py" pick RELIANCE --type CE          # the cont
 python3 "${CLAUDE_SKILL_DIR}/opt.py" pick NIFTY --type PE --strike otm1 --at-spot 25500,25800
 python3 "${CLAUDE_SKILL_DIR}/opt.py" greeks RELIANCE26DEC1280CE       # an option you name
 python3 "${CLAUDE_SKILL_DIR}/opt.py" greeks "NIFTY 25700 CE" --premium 120 --spot 25650
+python3 "${CLAUDE_SKILL_DIR}/opt.py" chain CRUDEOILM                  # MCX: options on the crude mini future
+python3 "${CLAUDE_SKILL_DIR}/opt.py" pick GOLDM --type CE
+python3 "${CLAUDE_SKILL_DIR}/opt.py" greeks "CRUDEOILM 7250 CE"
 ```
 
 Names: Zerodha's symbols (`RELIANCE26DEC1280CE` monthly, `NIFTY26D2225700CE`
@@ -40,6 +45,27 @@ weekly: year, month code 1-9/O/N/D, day), or plain `RELIANCE 1280 CE`
 `MIDCPNIFTY`, `NIFTYNXT50`. Other flags: `--expiry near|next|YYYY-MM-DD`,
 `--strike atm|itm1|otm1|...|PRICE`, `--spot X`, `--premium X`, `--now`,
 `--offline FILE` (the underlying's bars), `--option-offline FOLDER`.
+
+## MCX options
+
+Commodity options (`CRUDEOILM27JAN7250CE`, `GOLDM26DEC132000CE`, or
+`CRUDEOILM 7250 CE`) differ from NSE ones. Say these when they matter:
+
+- **They are options on a future.** Each expiry is written on one month's
+  futures contract (crude's January options on the 19 Jan future; gold
+  mini's December options on the 5 Jan future). The desk prices them on
+  that future, with **Black-76**, and names it.
+- **The lot.** CRUDEOILM 10 bbl (₹10 a lot per ₹1 of premium), CRUDEOIL
+  100 bbl (₹100), GOLDM 100 g quoted per 10 g (₹10), SILVERM 5 kg (₹5).
+  Kite's quantity counts **lots**, not units.
+- **Monthly only,** expiring in the evening, a few days before the future.
+- **Held into expiry it turns into the futures position** (devolvement),
+  with full futures margin. This pack is intraday: flat by 30 minutes
+  before MCX's close.
+- **Charges:** ₹20 an order, CTT 0.05% of the sell premium, MCX's
+  transaction charge, stamp, SEBI, GST.
+- **Liquidity:** MCX counts open interest and volume in lots. Many strikes
+  trade a few lots a day: check the bid and ask in Kite.
 
 ## What it reads
 
@@ -88,7 +114,8 @@ the bid and ask in Kite before buying.
   loss has no limit. India-risk blocks it whatever the config says.
 - No new option on its expiry day. Prefer liquid strikes near the money.
 - Greeks and volatility are Black-Scholes estimates on the last trade (no
-  dividends, European exercise, which NSE stock options are). Say so.
+  dividends, European exercise, which NSE stock options are), Black-76 on
+  the future for MCX options. Say so.
 - Never call a strike "cheap" or "a good bet". A far out-of-the-money
   option is cheap because it usually expires worthless.
 

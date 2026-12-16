@@ -316,7 +316,7 @@ def load_plan(a, cfg):
     day = dt.date.fromisoformat(plan["date"])
     u = plan.get("underlying")
     if u:  # an option: replay the stock or index that triggered it
-        return plan, m.resolve(u["symbol"], day, cfg)
+        return plan, m.resolve(u["symbol"], day, cfg, contract=u.get("contract") if u.get("segment") == "MCX" else None)
     return plan, m.instrument_for(plan["symbol"], plan["segment"], day, cfg, contract=plan.get("contract"))
 
 
@@ -327,20 +327,23 @@ def option_setup(plan, slots, day):
     if not o.get("iv"):
         raise m.TraderError("the plan has no implied volatility to reprice the option with")
     K, iv, rf, typ = float(o["strike"]), float(o["iv"]), float(o.get("risk_free") or 0.06), o["type"]
+    fut, gap = bool(plan.get("on_future")), float(u.get("gap") or 0.0)  # MCX: Black-76 on the option's own future
     up = typ == "CE"
     far = float("inf") if up else -float("inf")
     levels = []
     for sl in slots:
-        T = m.years_to_expiry(m.at(day, "%02d:%02d" % ((sl + STEP) // 60, (sl + STEP) % 60)), plan["expiry"])
-        us = m.underlying_at(plan["stop"], u["entry"], K, T, rf, iv, typ)
-        ut = m.underlying_at(plan["target"], u["entry"], K, T, rf, iv, typ)
-        levels.append((us if us is not None else -far, ut if ut is not None else far))
-    T_end = m.years_to_expiry(m.at(day, "%02d:%02d" % ((slots[-1] + STEP) // 60, (slots[-1] + STEP) % 60)), plan["expiry"])
+        T = m.years_to_expiry(m.at(day, "%02d:%02d" % ((sl + STEP) // 60, (sl + STEP) % 60)), plan["expiry"],
+                              plan.get("expiry_time"))
+        us = m.underlying_at(plan["stop"], u["entry"] + gap, K, T, rf, iv, typ, fut)
+        ut = m.underlying_at(plan["target"], u["entry"] + gap, K, T, rf, iv, typ, fut)
+        levels.append((us - gap if us is not None else -far, ut - gap if ut is not None else far))
+    T_end = m.years_to_expiry(m.at(day, "%02d:%02d" % ((slots[-1] + STEP) // 60, (slots[-1] + STEP) % 60)), plan["expiry"],
+                              plan.get("expiry_time"))
     risk = plan["entry"] - plan["stop"]
 
     def value_r(px_):
-        return (m.bs_price(px_, K, T_end, rf, iv, typ) - plan["entry"]) / risk
-    return levels, value_r, "up" if up else "down", T_end, (K, iv, rf, typ)
+        return (m.bs_price(px_ + gap, K, T_end, rf, iv, typ, fut) - plan["entry"]) / risk
+    return levels, value_r, "up" if up else "down", T_end, (K, iv, rf, typ, fut, gap)
 
 
 def cmd_run(a, cfg):
@@ -376,10 +379,10 @@ def cmd_run(a, cfg):
             raise m.TraderError("no 5-minute bars left between the entry and the end of the replay")
         levels, value_r, direction, T_end, bs = option_setup(plan, slots, day)
         mc = simulate(plan, pool, keys, start_min, end_min, a.replays, a.seed, levels, value_r, direction, u["entry"])
-        K, iv, rf, typ = bs
-        mc["premium_median"] = round(m.bs_price(mc["close_median"], K, T_end, rf, iv, typ), 2)
-        mc["premium_p5"] = round(m.bs_price(mc["close_p5" if typ == "CE" else "close_p95"], K, T_end, rf, iv, typ), 2)
-        mc["premium_p95"] = round(m.bs_price(mc["close_p95" if typ == "CE" else "close_p5"], K, T_end, rf, iv, typ), 2)
+        K, iv, rf, typ, fut, gap = bs
+        mc["premium_median"] = round(m.bs_price(mc["close_median"] + gap, K, T_end, rf, iv, typ, fut), 2)
+        mc["premium_p5"] = round(m.bs_price(mc["close_p5" if typ == "CE" else "close_p95"] + gap, K, T_end, rf, iv, typ, fut), 2)
+        mc["premium_p95"] = round(m.bs_price(mc["close_p95" if typ == "CE" else "close_p5"] + gap, K, T_end, rf, iv, typ, fut), 2)
         ur = abs(u["target"] - u["entry"]) / abs(u["entry"] - u["stop"]) if u.get("stop") and u.get("target") else plan["target_r"]
         hplan = dict(plan, segment=u["segment"], tick=u["tick"], target_r=round(ur, 4), direction=u["direction"],
                      risk_pct=abs(u["entry"] - u["stop"]) / u["entry"] * 100 if u.get("stop") else plan["risk_pct"])
@@ -421,8 +424,9 @@ def render(doc):
             m.px(mc["close_p5"], u["tick"] if u else t), m.px(mc["close_p95"], u["tick"] if u else t)),
         "  Average R: %+.3f" % mc["avg_r"]]
     if u:
-        out.insert(2, "Option: the replays move %s and reprice %s with Black-Scholes at %.1f%% volatility (held fixed), "
-                   "time decay included." % (u["symbol"], p["symbol"], p["option"]["iv"] * 100))
+        out.insert(2, "Option: the replays move %s and reprice %s with %s at %.1f%% volatility (held fixed), "
+                   "time decay included." % (u["symbol"], p["symbol"], "Black-76" if p.get("on_future") else "Black-Scholes",
+                                             p["option"]["iv"] * 100))
         out.append("  The option at those %s prices at %s: median %s, 90 %% between %s and %s." % (
             u["symbol"], mc["until"], m.px(mc["premium_median"], t), m.px(mc["premium_p5"], t), m.px(mc["premium_p95"], t)))
     if h is None:

@@ -200,7 +200,7 @@ class OptionRefusals(unittest.TestCase):
         code, out = helpers.run("options", "chain", "RELIANCE", "--strikes", 1, *args)
         self.assertEqual(code, 0, out)
         self.assertIn("<atm", out)
-        code, out = helpers.run("options", "chain", "CRUDEOIL", "--now", NOW)
+        code, out = helpers.run("options", "chain", "NATURALGAS", "--now", NOW)  # MCX options: tests/test_mcx_options.py
         self.assertNotEqual(code, 0)
 
 

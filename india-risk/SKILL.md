@@ -1,7 +1,7 @@
 ---
 name: india-risk
 description: >-
-  Risk Manager for NSE stocks, NSE options and MCX futures. Checks every
+  Risk Manager for NSE stocks, NSE and MCX options and MCX futures. Checks every
   proposed order against your limits and stops anything over them before it
   can reach the broker. An entry needs a stop; the loss at the stop plus
   charges must fit your max loss per trade; reward:risk must meet your

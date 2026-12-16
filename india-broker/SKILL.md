@@ -1,7 +1,7 @@
 ---
 name: india-broker
 description: >-
-  Order Executor for NSE stocks, options and MCX futures via Zerodha Kite.
+  Order Executor for NSE stocks, NSE and MCX options and MCX futures via Zerodha Kite.
   Paper trading by default (a simulated fill, no broker call), never without
   your yes. Shows each order as a plain ticket (the MIS entry, the stop-loss
   order that follows it, the max loss at the stop with charges) plus the

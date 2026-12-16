@@ -91,7 +91,8 @@ def size(plan, cfg, now, limit=None, limit_given=False):
         return None, rep
     stop, target = float(plan["stop"]), float(plan["target"])
     oc = cfg.get("options") or {}
-    if seg == "NFO" and not limit_given and str(oc.get("order_type", "LIMIT")).upper() == "LIMIT":
+    is_opt = m.is_option_seg(seg)
+    if is_opt and not limit_given and str(oc.get("order_type", "LIMIT")).upper() == "LIMIT":
         limit_given = True
         limit = m.to_tick(float(plan["entry"]) * (1 + float(oc.get("limit_buffer_pct", 1.0)) / 100.0), tick, "up")
         rep["warnings"].append("an option is bought with a LIMIT order: %s, %g%% over the plan's premium %s so it fills; "
@@ -128,7 +129,7 @@ def size(plan, cfg, now, limit=None, limit_given=False):
     buffer = capital * float(cfg.get("cash_buffer_pct") or 0) / 100.0
     max_loss = float(cfg["max_loss_per_trade_inr"])
     cash, cash_src = cash_available(cfg)
-    if seg == "NFO":
+    if is_opt:
         need_one = entry * pv  # the whole premium of a lot, paid up front
         unit = "lot"
     elif seg == "NSE":
@@ -175,29 +176,33 @@ def size(plan, cfg, now, limit=None, limit_given=False):
         return None, rep
     product = cfg.get("product") or "MIS"
     order_type = "LIMIT" if limit_given else "MARKET"
-    kqty = qty * int(plan.get("lot_size") or 1) if seg == "NFO" else qty  # Kite: options in shares, MCX in lots
+    kqty = qty * m.kite_lot(seg, plan.get("lot_size"))  # Kite: NSE options in shares, MCX (futures and options) in lots
     kite = {"variety": "regular", "exchange": plan.get("exchange") or seg, "tradingsymbol": plan.get("kite_symbol") or sym,
             "transaction_type": "BUY", "quantity": kqty, "product": product, "order_type": order_type, "validity": "DAY"}
     if order_type == "LIMIT":
         kite["price"] = entry
-    stop_type = "SL" if seg == "NFO" else (cfg.get("stop_order") or "SL").upper()
+    stop_type = "SL" if is_opt else (cfg.get("stop_order") or "SL").upper()
     kstop = {"variety": "regular", "exchange": kite["exchange"], "tradingsymbol": kite["tradingsymbol"],
              "transaction_type": "SELL", "quantity": kqty, "product": product, "order_type": stop_type,
              "trigger_price": stop, "validity": "DAY"}
     if stop_type == "SL":
-        buf = float(oc.get("stop_limit_buffer_pct", 5.0)) if seg == "NFO" else float(cfg.get("stop_limit_buffer_pct") or 0.5)
+        buf = float(oc.get("stop_limit_buffer_pct", 5.0)) if is_opt else float(cfg.get("stop_limit_buffer_pct") or 0.5)
         kstop["price"] = max(tick, m.to_tick(stop * (1 - buf / 100.0), tick, "down"))
     why = "%s on %s: %d %s%s, bound by your %s (%s)" % (
         "opening-range breakout" if plan.get("setup") == "orb" else "level breakout", sym, qty, unit,
         "" if qty == 1 else "s", decider_words(decider, cfg),
         "%d x %s = %s at the stop%s" % (qty, m.px(risk * pv, 0.01), m.inr(loss_at_stop),
                                          ", +%s charges" % m.inr(ch["total"]) if cfg.get("include_charges", True) else ""))
-    if seg == "NFO":
+    if is_opt:
         o = plan.get("option") or {}
         rep["warnings"].append("the most %d lot%s can lose is the whole premium, %s, if the stop does not fill (a gap, a halt, "
                                "a market that runs through it)" % (qty, "" if qty == 1 else "s", m.inr(qty * entry * pv)))
         if plan.get("expiry") == now.date().isoformat():
-            rep["warnings"].append("it expires TODAY: time decay is fastest now and the premium can go to zero by 15:30")
+            rep["warnings"].append("it expires TODAY: time decay is fastest now and the premium can go to zero by %s" % (
+                m.say_hm(now.date(), plan.get("expiry_time") or "15:30")))
+        if seg == "MCXO":
+            rep["warnings"].append("an MCX option is on a future: %s. Kite's quantity counts lots" % (
+                (plan.get("underlying") or {}).get("option_on") or "check which one in Kite"))
     order = {
         "symbol": sym, "segment": seg, "exchange": kite["exchange"], "tradingsymbol": kite["tradingsymbol"],
         "contract": plan.get("contract"), "lot_size": plan.get("lot_size"), "expiry": plan.get("expiry"),
@@ -209,8 +214,9 @@ def size(plan, cfg, now, limit=None, limit_given=False):
                  "charges_est": ch["total"], "setup": plan.get("setup"), "entry_time": plan.get("entry_time"),
                  "flat_by": plan.get("flat_by"), "tick": tick, "margin_est": rep["margin_est"]},
     }
-    if seg == "NFO":
+    if is_opt:
         o = plan.get("option") or {}
+        order.update(on_future=plan.get("on_future", False), expiry_time=plan.get("expiry_time"), lot_desc=plan.get("lot_desc"))
         order["option"] = {"type": o.get("type"), "strike": o.get("strike"), "underlying": (plan.get("underlying") or {}).get("symbol"),
                            "volume_today": o.get("volume_today"), "oi": o.get("oi"), "premium_stale": o.get("premium_stale")}
     return order, rep
@@ -228,9 +234,11 @@ def render(order, rep, plan, cfg):
     tick = plan["tick"]
     seg = rep["segment"]
     lines = ["Sizing %s (%s) from %s: entry %s, stop %s, target %s, risk %s a %s%s." % (
-        rep["symbol"], {"NSE": "NSE", "NFO": "NSE option, lot %s" % m.group_in(str(plan.get("lot_size")))}.get(seg, plan.get("contract")),
+        rep["symbol"], {"NSE": "NSE", "NFO": "NSE option, lot %s" % m.group_in(str(plan.get("lot_size"))),
+                        "MCXO": "MCX option, lot %s" % plan.get("lot_desc")}.get(seg, plan.get("contract")),
         rep.get("entry_from"), m.px(rep["entry"], tick), m.px(plan["stop"], tick),
-        m.px(plan["target"], tick), m.px(rep.get("risk_per_unit", 0), tick), "share" if seg in ("NSE", "NFO") else "unit",
+        m.px(plan["target"], tick), m.px(rep.get("risk_per_unit", 0), tick),
+        "share" if seg in ("NSE", "NFO") else (plan.get("unit") or "unit"),
         "" if seg == "NSE" else " (%s a lot)" % m.inr(rep.get("risk_per_unit", 0) * float(plan.get("point_value") or 1)))]
     if rep.get("limits"):
         lines.append("  %-14s %s" % ("limit", "%ss" % rep["unit"]))
@@ -245,7 +253,8 @@ def render(order, rep, plan, cfg):
     lines.append("%d %s%s = %s%s. Loss at the stop %s, plus about %s charges (brokerage %s, %s %s, GST %s, other %s) = %s." % (
         rep["qty"], rep["unit"], "" if rep["qty"] == 1 else "s", m.inr(rep["value"]),
         " contract value (estimated margin %s)" % m.inr(rep["margin_est"], 0) if seg == "MCX" else
-        " of premium (%s shares)" % m.group_in(str(rep["qty"] * int(plan.get("lot_size") or 1))) if seg == "NFO" else "",
+        " of premium (%s shares)" % m.group_in(str(rep["qty"] * int(plan.get("lot_size") or 1))) if seg == "NFO" else
+        " of premium" if seg == "MCXO" else "",
         m.inr(rep["loss_at_stop"]), m.inr(ch["total"]), m.inr(ch["brokerage"]), "STT" if "stt" in ch else "CTT",
         m.inr(ch.get("stt", ch.get("ctt", 0))), m.inr(ch["gst"]), m.inr(ch["exchange_txn"] + ch["stamp"] + ch["sebi"]),
         m.inr(rep["max_loss_total"])))

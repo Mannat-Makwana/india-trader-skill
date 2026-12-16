@@ -154,7 +154,8 @@ def cmd_add(a, cfg, now):
                               **base))
         u = p.get("underlying")
         if u and u.get("stop") and u.get("target"):  # an option: also its signal's levels
-            ub = dict(base, symbol=u["symbol"], segment=u["segment"], contract=None)
+            ub = dict(base, symbol=u["symbol"], segment=u["segment"],
+                      contract=u.get("contract") if u.get("segment") == "MCX" else None)  # MCX: the very future watched
             up = u.get("direction", "up") == "up"
             made.append(add_alert(doc, kind="below" if up else "above", level=u["stop"],
                                   label="%s reached the level behind the stop of %s" % (u["symbol"], p["symbol"]), **ub))

@@ -1,7 +1,8 @@
 # The India Trader skill
 
 11 Claude skills for intraday trading on **NSE stocks**, **NSE stock and
-index options** (buying calls and puts) and **MCX commodity futures**: scan
+index options** and **MCX commodity options** (buying calls and puts), and
+**MCX commodity futures**: scan
 the market, track the news, time every entry and exit, and replay 10,000
 outcomes before you risk a rupee.
 
@@ -66,8 +67,8 @@ carries its own copy of `india-core`. Rebuild them with
 | **india-scanner** | Builds the list (about 2,800 NSE stocks plus the non-agri MCX futures, or only the F&O stocks and indices), runs a pre-market scan of daily closes (20-day breakout, bull flag, reclaimed the 20-day average, oversold, oversold bounce) and an intraday opening-range scan (breakouts, and breakdowns for puts) |
 | **india-news** | Google News headlines per stock or commodity, tagged (results, analyst, corporate action, SEBI/RBI, macro, circuit) with the move from the previous close; only what is new |
 | **india-entry** | Watches setups bar by bar (several symbols, 1- and 5-minute bars at once) and calls the entry on the first bar that CLOSES above the opening-range high or your level; `--option CE` buys a call at the breakout, `--option PE` a put at a breakdown. Desktop notifications |
-| **india-exit** | Sets the stop (range midpoint, the range's far side, a price, a percent, ATR, or for an option a percent of the premium) and the target (2R by default) before you enter, with the flat-by time; an option's levels come from its stock via Black-Scholes |
-| **india-options** | The Options Desk: expiries and lot sizes, the chain around the price (premium, implied volatility, delta, open interest), the contract an entry would buy with its Greeks, time decay, break-even and charges. Reads only |
+| **india-exit** | Sets the stop (range midpoint, the range's far side, a price, a percent, ATR, or for an option a percent of the premium) and the target (2R by default) before you enter, with the flat-by time; an option's levels come from its stock via Black-Scholes (Black-76 on the future for an MCX option) |
+| **india-options** | The Options Desk, NSE and MCX: expiries and lot sizes, the chain around the price (premium, implied volatility, delta, open interest), the contract an entry would buy with its Greeks, time decay, break-even and charges. Reads only |
 | **india-timemachine** | Replays the rest of the session 10,000 times from the instrument's own last 60 days of 5-minute bars, plus every real past session, and gives one honest verdict |
 | **india-budget** | Sizes in whole shares or whole lots inside your max loss per trade (Zerodha's charges included), position cap, max order and cash or estimated MCX margin |
 | **india-risk** | Checks every order against your limits: stop required, max loss, reward:risk, daily loss, trades a day, the IST entry window, holidays, duplicates. PASS or BLOCK |
@@ -104,6 +105,16 @@ and 42.15: ₹2,075 a lot at risk. The ₹500 max loss refuses even one lot;
 with ₹3,000 it sizes 1 lot as a LIMIT buy at 33.30 (Kite quantity 500
 shares) with an SL stop, and india-risk still BLOCKS it until you set
 `"allow_options": true` yourself. Writing (selling) options is always blocked.
+
+**With an MCX option** (`/india-entry CRUDEOIL --option CE`, the repo's
+saved bars of 15 Dec 2026): CRUDEOIL breaks its range at 09:55 and it
+picks CRUDEOIL27JAN7150CE, an option on the 19 Jan future, at 282.30
+(lot 100 bbl = ₹28,230). The exit plan maps the future's stop 7,115 and
+target 7,163 to premiums 274.20 and 298.80 with Black-76: ₹810 a lot at
+risk. The Kite ticket counts lots, the charges include CTT, and an MCX
+option held into expiry becomes a futures position, so it is flat by
+30 minutes before MCX's close like everything else. A CRUDEOILM option
+(10 bbl) is a tenth of that.
 
 For commodities: the same ₹500 max loss refuses a full CRUDEOIL lot (₹100 a
 lot per ₹1 move, a 16-point stop = ₹1,600) and sizes 2 lots of CRUDEOILM
@@ -142,7 +153,8 @@ each commodity's US open (crude: 18:30 IST in US summer, 19:30 in winter).
 - **Buying only, intraday (MIS).** Options are off until you set
   `"allow_options": true`, and then only bought, never written. An
   option's price is its last trade from free candles: Upstox's option chain
-  and live quotes need a login. Greeks are Black-Scholes estimates.
+  and live quotes need a login. Greeks are Black-Scholes estimates
+  (Black-76 for MCX options, which are on futures).
 
 ## Going live with Zerodha Kite
 

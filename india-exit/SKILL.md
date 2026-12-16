@@ -1,13 +1,14 @@
 ---
 name: india-exit
 description: >-
-  Exit Planner for NSE stocks, NSE options and MCX futures. Sets your stop
+  Exit Planner for NSE stocks, NSE and MCX options and MCX futures. Sets your stop
   and target before you enter. Reads a trigger saved by india-entry (--from
   SYMBOL picks one of several) or a price you give, puts the stop at the
   opening-range midpoint by default (or the range's far side, your price, a
   percent, or a multiple of the ATR), rounded to the tick, and the target at
   2R (or 1R, or your price). For an option it sets them on the stock or index
-  and turns them into premiums with Black-Scholes (or a stop X% off the
+  and turns them into premiums with Black-Scholes, or Black-76 for an MCX
+  option (or a stop X% off the
   premium). Refuses a stop on the wrong side or too tight, and says why. Sets
   the flat-by time (NSE 15:10 IST, MCX 30 minutes before its close). Writes
   trader-india/plan.json. Buying only. Use when the user says "where's my stop", "set my
@@ -80,7 +81,8 @@ Other flags: `--flat-by 15:10`, `--json`, `--now "2026-12-11 09:41"` (IST),
 When the trigger bought an option (`/india-entry --option CE|PE`), the stop
 and target are set on the stock or index that triggered, by the same rules
 (a put's stop sits above the entry, at the range midpoint or `or-far`, the
-range high). Each is turned into a premium with Black-Scholes at the
+range high). Each is turned into a premium with Black-Scholes (Black-76 for an
+MCX option: it is written on a futures contract) at the
 entry's implied volatility and time to expiry. `--stop prem:X` instead puts
 the stop X% under the premium (the target in R on the premium). The plan
 shows both: the signal's levels and the premiums the broker's orders use.

@@ -213,8 +213,8 @@ def say(d):
         return "%s IST" % d.strftime("%H:%M")
     loc = d.astimezone(z)
     day_note = ""
-    if loc.date() != d.date():
-        day_note = " %s" % loc.strftime("%a")
+    if loc.date() != d.date():  # the other side of midnight: name the local day, e.g. "23:51 EAT Wed 16 Dec"
+        day_note = " %s" % loc.strftime("%a %d %b")
     return "%s %s%s/%s IST" % (loc.strftime("%H:%M"), _zone_label(loc), day_note, d.strftime("%H:%M"))
 
 
@@ -330,7 +330,7 @@ def session(segment, day, cfg=None):
         if key in nse_h:
             return dict(base, kind="closed", open=None, close=None, why="NSE holiday: " + nse_h[key])
         return dict(base, kind="normal", open=NSE_OPEN, close=NSE_CLOSE, why="normal market")
-    if segment == "MCX":
+    if segment in ("MCX", "MCXO"):  # MCX options keep the futures' hours
         close = "23:30" if us_dst(day) else "23:55"
         if key in mcx_closed:
             return dict(base, kind="closed", open=None, close=None, why="MCX holiday: " + mcx_closed[key])
@@ -412,6 +412,8 @@ DEFAULT_CONFIG = {
         "mcx_ctt_sell_pct": 0.01, "mcx_txn_pct": 0.0021, "mcx_stamp_buy_pct": 0.002,
         "nfo_brokerage_per_order_inr": 20, "nfo_stt_sell_pct": 0.15, "nfo_txn_pct": 0.03553,
         "nfo_stamp_buy_pct": 0.003,
+        "mcxo_brokerage_per_order_inr": 20, "mcxo_ctt_sell_pct": 0.05, "mcxo_txn_pct": 0.0418,
+        "mcxo_stamp_buy_pct": 0.003,
         "sebi_per_crore_inr": 10, "gst_pct": 18,
     },
     "holidays": {},
@@ -682,6 +684,22 @@ def compact_mcx(rows):
     return out
 
 
+def compact_mcxo(rows):
+    """MCX options (on the commodity futures), one compact row each. "lot" is
+    the rupees one lot moves for ₹1 on the premium (Upstox's qty_multiplier),
+    "units" and "unit" what a lot holds (10 BBL, 100 GRMS, 5 KGS)."""
+    out = []
+    for x in rows:
+        if x.get("segment") == "MCX_FO" and x.get("instrument_type") in ("CE", "PE"):
+            out.append({"u": x.get("underlying_symbol") or x.get("asset_symbol"), "key": x["instrument_key"],
+                        "contract": x.get("trading_symbol"), "expiry_ms": x.get("expiry"),
+                        "lot": x.get("qty_multiplier") or x.get("lot_size"), "units": x.get("lot_size"),
+                        "unit": x.get("price_quote_unit") or "", "strike": x.get("strike_price"),
+                        "type": x["instrument_type"], "tick": (x.get("tick_size") or 100) / 100.0,
+                        "weekly": False, "ukey": x.get("underlying_key"), "utype": "FUT"})
+    return out
+
+
 def compact_nfo(rows):
     """NSE options (stock and index), one compact row each."""
     out = []
@@ -695,7 +713,7 @@ def compact_nfo(rows):
     return out
 
 
-_CACHE_NAMES = {"NSE": "nse_eq.json", "MCX": "mcx_fut.json", "NFO": "nse_fo.json"}
+_CACHE_NAMES = {"NSE": "nse_eq.json", "MCX": "mcx_fut.json", "NFO": "nse_fo.json", "MCXO": "mcx_opt.json"}
 _MEMO = {}
 
 
@@ -711,14 +729,15 @@ def instruments(exchange, max_age_hours=20):
     if fresh or (doc is not None and os.environ.get("TRADER_INDIA_NO_NET")):
         _MEMO[exchange] = doc["items"]
         return doc["items"]
-    src = "MCX" if exchange == "MCX" else "NSE"
+    src = "MCX" if exchange in ("MCX", "MCXO") else "NSE"
     try:
         rows = _download_instruments(src)
     except TraderError:
         if doc is not None:
             return doc["items"]  # stale beats nothing; the contract dates still say how old
         raise
-    made = {"MCX": compact_mcx(rows)} if src == "MCX" else {"NSE": compact_nse(rows), "NFO": compact_nfo(rows)}
+    made = ({"MCX": compact_mcx(rows), "MCXO": compact_mcxo(rows)} if src == "MCX"
+            else {"NSE": compact_nse(rows), "NFO": compact_nfo(rows)})
     for ex, items in made.items():
         write_json(os.path.join(cache_dir(), _CACHE_NAMES[ex]),
                    {"source": UPSTOX_INSTRUMENTS % src, "fetched_at": time.time(), "items": items})
@@ -746,7 +765,7 @@ def parse_option(text):
     Accepts "RELIANCE 1280 CE", "RELIANCE 1280 CE 29 DEC", "NFO:RELIANCE26DEC1280CE"
     (Zerodha's monthly symbol) and "NIFTY26D2225700CE" (Zerodha's weekly symbol)."""
     t = re.sub(r"\s+", " ", str(text or "").strip().upper())
-    if t.startswith("NFO:"):
+    if t.startswith("NFO:") or t.startswith("MCX:"):
         t = t[4:]
     mo = _OPT_SPACED.match(t)
     if mo:
@@ -755,14 +774,16 @@ def parse_option(text):
                 "day": int(mo.group(4)) if mo.group(4) else None,
                 "month": MONTHS.index(mo.group(5)) + 1 if mo.group(5) in MONTHS else None,
                 "year": (int(y) % 100) + 2000 if y else None}
-    mo = _OPT_WEEKLY.match(t.replace(" ", ""))
-    if mo:
-        return {"u": mo.group(1), "strike": float(mo.group(5)), "type": mo.group(6), "day": int(mo.group(4)),
-                "month": WEEK_CODES.index(mo.group(3)) + 1, "year": 2000 + int(mo.group(2))}
+    # monthly first: a 6-digit strike (MCX gold, silver: GOLDM26DEC132000CE)
+    # would otherwise also fit the weekly pattern
     mo = _OPT_MONTHLY.match(t.replace(" ", ""))
     if mo:
         return {"u": mo.group(1), "strike": float(mo.group(4)), "type": mo.group(5), "day": None,
                 "month": MONTHS.index(mo.group(3)) + 1, "year": 2000 + int(mo.group(2)), "monthly": True}
+    mo = _OPT_WEEKLY.match(t.replace(" ", ""))
+    if mo:
+        return {"u": mo.group(1), "strike": float(mo.group(5)), "type": mo.group(6), "day": int(mo.group(4)),
+                "month": WEEK_CODES.index(mo.group(3)) + 1, "year": 2000 + int(mo.group(2))}
     return None
 
 
@@ -771,8 +792,11 @@ def parse_symbol(text):
     An option in Zerodha's form ("RELIANCE26DEC1280CE") -> ("NFO", that symbol)."""
     t = str(text or "").strip().upper()
     t = INDEX_ALIASES.get(t, t)
-    if t.startswith("NFO:") or (parse_option(t) and " " not in t):
-        return "NFO", t.split(":", 1)[-1].replace(" ", "")
+    spec = parse_option(t)
+    if t.startswith("NFO:") or (spec and " " not in t):
+        sym = t.split(":", 1)[-1].replace(" ", "")
+        u = ALIASES.get(spec["u"], spec["u"]) if spec else None
+        return ("MCXO" if u in COMMODITIES else "NFO"), sym
     seg = None
     if ":" in t:
         seg, t = t.split(":", 1)
@@ -815,17 +839,38 @@ def _expiry_date(ms):
     return _dt.datetime.fromtimestamp(ms / 1000.0, IST).date()
 
 
+OPTION_SEGS = ("NFO", "MCXO")
+
+
+def is_option_seg(segment):
+    """NSE options (NFO) and MCX options (MCXO): bought for a premium paid in full."""
+    return segment in OPTION_SEGS
+
+
+def market_of(segment):
+    """The market whose hours and holidays a segment keeps."""
+    return {"NFO": "NSE", "MCXO": "MCX"}.get(segment, segment)
+
+
+def kite_lot(segment, lot_size):
+    """Kite's quantity per lot: an NSE option counts shares, MCX counts lots."""
+    return int(lot_size or 1) if segment == "NFO" else 1
+
+
 def option_rows(underlying):
-    """Every listed option on one underlying, with its expiry as a date and
-    whether it is that month's last (monthly) expiry."""
-    rows = [dict(x) for x in instruments("NFO") if x["u"] == underlying]
+    """Every listed option on one underlying (an NSE stock or index, or an
+    MCX commodity), with its expiry as a date and whether it is that month's
+    last (monthly) expiry. MCX options are all monthly."""
+    on_mcx = underlying in COMMODITIES
+    rows = [dict(x) for x in instruments("MCXO" if on_mcx else "NFO") if x["u"] == underlying]
     last = {}
     for x in rows:
         x["expiry"] = _expiry_date(x["expiry_ms"])
         k = (x["expiry"].year, x["expiry"].month)
         last[k] = max(last.get(k, x["expiry"]), x["expiry"])
     for x in rows:
-        x["monthly"] = x["expiry"] == last[(x["expiry"].year, x["expiry"].month)]
+        x["monthly"] = on_mcx or x["expiry"] == last[(x["expiry"].year, x["expiry"].month)]
+        x["mcx"] = on_mcx
     return rows
 
 
@@ -849,7 +894,8 @@ def choose_expiry(underlying, day, cfg=None, which=None):
     which = str(which or oc.get("expiry") or "near").lower()
     ex = expiries(underlying, day)
     if not ex:
-        raise TraderError("%s has no live NSE options (it is not in the F&O list)" % underlying)
+        raise TraderError("%s has no live options (%s)" % (
+            underlying, "not in Upstox's MCX options list" if underlying in COMMODITIES else "it is not in the F&O list"))
     if re.match(r"^\d{4}-\d{2}-\d{2}$", which):
         d = _dt.date.fromisoformat(which)
         if d not in ex:
@@ -899,9 +945,44 @@ def choose_strike(rows, spot, typ, which="atm"):
     return k
 
 
+MCX_UNITS = {"GRMS": "g", "KGS": "kg", "BBL": "bbl", "MMBTU": "mmBtu", "MT": "t"}
+
+
+def mcx_quote(units, lot, unit):
+    """What one lot holds and what the premium is quoted per: gold mini, a lot
+    of 100 g moving ₹10 per ₹1, is quoted per 10 g. -> ("100 g", "10 g")"""
+    u = MCX_UNITS.get(str(unit).upper(), str(unit).lower() or "unit")
+    per = float(units or 0) / float(lot or 1)
+    return "%s %s" % (strike_text(units or 0), u), (u if abs(per - 1) < 1e-9 or per <= 0 else "%s %s" % (strike_text(per), u))
+
+
+def mcx_future_name(key):
+    """The MCX futures contract (e.g. "CRUDEOILM FUT 19 JAN 27") an option is written on."""
+    try:
+        for x in instruments("MCX"):
+            if x["key"] == key:
+                return x["contract"]
+    except TraderError:
+        pass
+    return None
+
+
 def option_inst(row, underlying, day=None):
     """A compact option row -> an instrument dict like resolve() returns."""
     e = row["expiry"]
+    if row.get("mcx"):
+        ks = kite_option_symbol(underlying, e, row["strike"], row["type"], True)
+        fut = mcx_future_name(row.get("ukey"))
+        exp_t = _dt.datetime.fromtimestamp(row["expiry_ms"] / 1000.0, IST).strftime("%H:%M")
+        lot_desc, per = mcx_quote(row.get("units"), row["lot"], row.get("unit"))
+        name = "%s %s %s, MCX option expiring %s on %s" % (underlying, strike_text(row["strike"]), row["type"],
+                                                           e.strftime("%d %b %Y"), fut or "its future")
+        return {"symbol": ks, "segment": "MCXO", "exchange": "MCX", "key": row["key"], "yahoo": None, "name": name,
+                "short": name, "isin": None, "tick": row["tick"], "point_value": row["lot"], "lot_size": row["lot"],
+                "unit": per, "qty_unit": "lots", "contract": row["contract"], "expiry": e.isoformat(),
+                "kite_symbol": ks, "note": None, "underlying": underlying, "underlying_key": row.get("ukey"),
+                "underlying_contract": fut, "strike": row["strike"], "option_type": row["type"], "monthly": True,
+                "on_future": True, "expiry_time": exp_t, "lot_desc": lot_desc}
     ks = kite_option_symbol(underlying, e, row["strike"], row["type"], row["monthly"])
     name = "%s %s %s, %s expiry %s" % (underlying, strike_text(row["strike"]), row["type"],
                                        "monthly" if row["monthly"] else "weekly", e.strftime("%d %b %Y"))
@@ -915,11 +996,13 @@ def option_inst(row, underlying, day=None):
 def resolve_option(spec, day, cfg=None, text=None):
     """{"u", "strike", "type", year/month/day} -> one listed option contract."""
     u = INDEX_ALIASES.get(spec["u"], spec["u"])
+    u = ALIASES.get(u, u)
     rows = [x for x in option_rows(u) if x["expiry"] >= day and x["type"] == spec["type"]
             and abs(x["strike"] - spec["strike"]) < 1e-9]
     if not rows:
         if not option_rows(u):
-            raise TraderError("%s has no NSE options (it is not in the F&O list)" % u)
+            raise TraderError("%s has no live options (%s)" % (
+                u, "not in Upstox's MCX options list" if u in COMMODITIES else "it is not in the F&O list"))
         raise TraderError("no live %s %s %s option" % (u, strike_text(spec["strike"]), spec["type"]))
     if spec.get("year"):
         rows = [x for x in rows if x["expiry"].year == spec["year"] and x["expiry"].month == spec["month"]
@@ -1012,11 +1095,14 @@ def resolve(text, day=None, cfg=None, contract=None, next_month=False):
 
 def instrument_for(symbol, segment, day=None, cfg=None, contract=None):
     """Re-resolve an instrument a tool saved (symbol + segment)."""
-    pre = {"MCX": "MCX:", "NFO": "NFO:"}.get(segment, "")
+    pre = {"MCX": "MCX:", "NFO": "NFO:", "MCXO": "MCX:"}.get(segment, "")
     return resolve(pre + symbol, day, cfg, contract=contract)
 
 
 def describe(inst):
+    if inst["segment"] == "MCXO":
+        return "%s (MCX option: %s; a lot is %s, so ₹1 on the premium is %s a lot)" % (
+            inst["symbol"], inst["name"], inst.get("lot_desc") or "?", inr(inst["lot_size"], 0))
     if inst["segment"] == "NFO":
         return "%s (NSE option: %s; a lot is %s shares, so ₹1 on the premium is %s a lot)" % (
             inst["symbol"], inst["name"], group_in(str(inst["lot_size"])), inr(inst["lot_size"], 0))
@@ -1287,7 +1373,13 @@ def charges(segment, buy_value, sell_value, cfg=None):
     rate = float(c["brokerage_pct"]) / 100.0
     brokerage = min(cap, buy_value * rate) + min(cap, sell_value * rate)
     turnover = buy_value + sell_value
-    if segment == "NFO":  # options: values are premium x quantity
+    if segment == "MCXO":  # MCX options: CTT on the sell premium
+        brokerage = float(c["mcxo_brokerage_per_order_inr"]) * ((buy_value > 0) + (sell_value > 0))
+        tax = sell_value * float(c["mcxo_ctt_sell_pct"]) / 100.0
+        txn = turnover * float(c["mcxo_txn_pct"]) / 100.0
+        stamp = buy_value * float(c["mcxo_stamp_buy_pct"]) / 100.0
+        tax_name = "CTT"
+    elif segment == "NFO":  # options: values are premium x quantity
         brokerage = float(c["nfo_brokerage_per_order_inr"]) * ((buy_value > 0) + (sell_value > 0))
         tax = sell_value * float(c["nfo_stt_sell_pct"]) / 100.0
         txn = turnover * float(c["nfo_txn_pct"]) / 100.0
@@ -1312,6 +1404,9 @@ def charges(segment, buy_value, sell_value, cfg=None):
 
 # --------------------------------------------------------------------------
 # Options: Black-Scholes (European, no dividends). NSE options are European.
+# MCX options are written on a futures contract: Black-76, done here as
+# Black-Scholes on F x e^(-rT) (fut=True), so every function takes and
+# returns the FUTURE's price.
 # Prices from free 5-minute bars are the last TRADE, not the bid and ask, so
 # implied volatility and the Greeks here are estimates.
 
@@ -1328,15 +1423,21 @@ def _npdf(x):
     return _math.exp(-0.5 * x * x) / _math.sqrt(2 * _math.pi)
 
 
-def years_to_expiry(now, expiry_date):
-    """Calendar years from now to 15:30 IST on the expiry day (at least one minute)."""
+def years_to_expiry(now, expiry_date, close=None):
+    """Calendar years from now to the expiry time (NSE 15:30 IST; an MCX
+    option gives its own, close="23:30") on the expiry day (at least one minute)."""
     if isinstance(expiry_date, str):
         expiry_date = _dt.date.fromisoformat(expiry_date)
-    secs = (at(expiry_date, EXPIRY_CLOSE) - now).total_seconds()
+    secs = (at(expiry_date, close or EXPIRY_CLOSE) - now).total_seconds()
     return max(secs, 60.0) / (365.0 * 86400.0)
 
 
-def bs_price(S, K, T, r, sigma, typ):
+def _spot(S, T, r, fut):
+    return S * _math.exp(-r * T) if fut else S
+
+
+def bs_price(S, K, T, r, sigma, typ, fut=False):
+    S = _spot(S, T, r, fut)
     if T <= 0 or sigma <= 0:
         return max(0.0, S - K) if typ == "CE" else max(0.0, K - S)
     sq = sigma * _math.sqrt(T)
@@ -1347,9 +1448,10 @@ def bs_price(S, K, T, r, sigma, typ):
     return K * _math.exp(-r * T) * _ncdf(-d2) - S * _ncdf(-d1)
 
 
-def implied_vol(price, S, K, T, r, typ):
+def implied_vol(price, S, K, T, r, typ, fut=False):
     """Bisection on Black-Scholes; None when the premium is under the value
     of exercising now (stale or thin trades) or above what any volatility gives."""
+    S = _spot(S, T, r, fut)
     lo, hi = 1e-4, 5.0
     intrinsic = max(0.0, S - K * _math.exp(-r * T)) if typ == "CE" else max(0.0, K * _math.exp(-r * T) - S)
     if price <= intrinsic + 1e-9 or price >= bs_price(S, K, T, r, hi, typ):
@@ -1363,9 +1465,19 @@ def implied_vol(price, S, K, T, r, typ):
     return (lo + hi) / 2
 
 
-def greeks(S, K, T, r, sigma, typ):
+def greeks(S, K, T, r, sigma, typ, fut=False):
     """-> {delta, gamma, theta_day (rupees of premium a calendar day),
-    vega (rupees of premium for 1 point of volatility)}."""
+    vega (rupees of premium for 1 point of volatility)}. With fut=True, S is
+    a future's price and delta and gamma are per ₹1 on the future (Black-76)."""
+    if fut:
+        F = S
+        disc = _math.exp(-r * T)
+        g = greeks(F * disc, K, T, r, sigma, typ)
+        p = bs_price(F, K, T, r, sigma, typ, fut=True)
+        sq = sigma * _math.sqrt(T)
+        d1 = (_math.log(F / K) + 0.5 * sigma * sigma * T) / sq
+        theta = r * p - disc * F * _npdf(d1) * sigma / (2 * _math.sqrt(T))
+        return {"delta": g["delta"] * disc, "gamma": g["gamma"] * disc * disc, "theta_day": theta / 365.0, "vega": g["vega"]}
     sq = sigma * _math.sqrt(T)
     d1 = (_math.log(S / K) + (r + 0.5 * sigma * sigma) * T) / sq
     d2 = d1 - sq
@@ -1381,15 +1493,20 @@ def greeks(S, K, T, r, sigma, typ):
     return {"delta": delta, "gamma": gamma, "theta_day": theta / 365.0, "vega": vega}
 
 
+def opt_T(now, o):
+    """Years to expiry for an option record (instrument, entry option or plan)."""
+    return years_to_expiry(now, o["expiry"], o.get("expiry_time"))
+
+
 def risk_free(cfg=None):
     return float(((cfg or DEFAULT_CONFIG).get("options") or {}).get("risk_free_pct", 6.0)) / 100.0
 
 
-def underlying_at(price, S, K, T, r, sigma, typ):
+def underlying_at(price, S, K, T, r, sigma, typ, fut=False):
     """The underlying price at which the option is worth `price` (bisection;
     calls rise with the price, puts fall). None if out of reach."""
     lo, hi = S * 0.3, S * 3.0
-    f = lambda u: bs_price(u, K, T, r, sigma, typ) - price  # noqa: E731
+    f = lambda u: bs_price(u, K, T, r, sigma, typ, fut) - price  # noqa: E731
     flo, fhi = f(lo), f(hi)
     if flo * fhi > 0:
         return None
