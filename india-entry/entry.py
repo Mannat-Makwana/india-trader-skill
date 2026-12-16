@@ -293,8 +293,11 @@ def render(r, inst):
     return "\n".join(lines)
 
 
-def entry_name(symbol, interval):
-    return "%s-%dm.json" % (symbol.replace("&", "_").replace(":", "_"), interval)
+def entry_name(symbol, interval, direction="up"):
+    """One file per symbol, bar size and direction: a call watch and a put
+    watch on the same index never overwrite each other."""
+    return "%s-%dm%s.json" % (symbol.replace("&", "_").replace(":", "_"), interval,
+                              "-down" if direction == "down" else "")
 
 
 def write_entry(r, inst):
@@ -305,16 +308,16 @@ def write_entry(r, inst):
     doc.update(name=inst["name"], exchange=inst["exchange"], point_value=inst["point_value"],
                qty_unit=inst["qty_unit"], unit=inst["unit"], expiry=inst.get("expiry"), key=inst["key"],
                kind=inst.get("kind"), lot_size=inst.get("lot_size"))
-    name = entry_name(r["symbol"], r["interval"])
+    name = entry_name(r["symbol"], r["interval"], r.get("direction", "up"))
     doc["saved_as"] = "entries/" + name
     m.write_json(m.path("entries", name), doc)
     m.write_json(m.path("entry.json"), doc)
     r["saved_as"] = doc["saved_as"]
 
 
-def saved_trigger(symbol, interval, day, or_start):
-    """A trigger already saved today for this symbol, bar size and range start."""
-    doc = m.read_json(m.path("entries", entry_name(symbol, interval)), None)
+def saved_trigger(symbol, interval, day, or_start, direction="up"):
+    """A trigger already saved today for this symbol, bar size, direction and range start."""
+    doc = m.read_json(m.path("entries", entry_name(symbol, interval, direction)), None)
     if doc and doc.get("date") == day.isoformat() and doc.get("status") == "triggered" and doc.get("or_start") == or_start:
         return doc
     return None
@@ -422,7 +425,7 @@ def cmd_watch(a, cfg):
             print("%s: %s is closed today (%s)." % (inst["symbol"], inst["segment"], sess["why"]))
             continue
         for iv in ivals:
-            prev = saved_trigger(inst["symbol"], iv, now.date(), ors or sess["open"])
+            prev = saved_trigger(inst["symbol"], iv, now.date(), ors or sess["open"], direction)
             if prev and not simulated:
                 print("%s %d-min: already triggered today at %s (%s); not watched again." % (
                     inst["symbol"], iv, m.say_hm(now.date(), prev["trigger_time"]), prev.get("saved_as")))
@@ -533,14 +536,23 @@ def cmd_watch(a, cfg):
             if p["done"]:
                 continue
             step = p["iv"] * 60
-            open_dt = m.at(now.date(), p["sess"]["open"])
-            k = int((now - open_dt).total_seconds() // step) + 1
-            cand = open_dt + dt.timedelta(seconds=k * step + (0 if simulated else 20))
+            open_dt = m.at(now.date(), p["ors"] or p["sess"]["open"])  # the range start is on the bar grid
+            if now < open_dt:  # started early (overnight, or before a later range): first look after its first bar
+                cand = open_dt + dt.timedelta(seconds=step + (0 if simulated else 20))
+            else:
+                k = int((now - open_dt).total_seconds() // step) + 1
+                cand = open_dt + dt.timedelta(seconds=k * step + (0 if simulated else 20))
             nxt = cand if nxt is None or cand < nxt else nxt
         if simulated:
             now = nxt
         else:
-            time.sleep(max(5.0, (nxt - m.now_ist()).total_seconds()))
+            # short naps against the wall clock: a long sleep() can oversleep
+            # when the computer sleeps, and a bar would be missed
+            while True:
+                left = (nxt - m.now_ist()).total_seconds()
+                if left <= 0:
+                    break
+                time.sleep(min(60.0, max(1.0, left)))
             now = m.now_ist()
 
 

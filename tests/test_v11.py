@@ -398,3 +398,22 @@ class OneTradeThenOnlyOnProfit(unittest.TestCase):
         pf = self.trade(220.0, 230.0)
         ok, msg = self.check.after_profit(m.DEFAULT_CONFIG, pf, self.now, {}, 1.0)
         self.assertEqual((ok, msg), (False, None))
+
+
+class WatchStartedEarly(unittest.TestCase):
+    def setUp(self):
+        helpers.fresh_workdir()
+
+    def test_sleeps_until_the_range_then_triggers(self):
+        # started at 07:00 IST, two hours before the open: no bar-by-bar
+        # polling of a closed market, then the 09:40 trigger as usual
+        code, out = helpers.run("entry", "watch", "RELIANCE", "--offline", REL, "--now", "2026-12-11 07:00")
+        self.assertEqual(code, 0, out)
+        self.assertIn("TRIGGERED 09:40 IST", out)
+        self.assertLessEqual(out.count("pre-open"), 1, out)
+
+    def test_put_triggers_have_their_own_file(self):
+        entry = _load_tool("india-entry", "entry")
+        self.assertEqual(entry.entry_name("NIFTY", 5), "NIFTY-5m.json")
+        self.assertEqual(entry.entry_name("NIFTY", 5, "down"), "NIFTY-5m-down.json")
+        self.assertEqual(entry.entry_name("M&M", 1, "up"), "M_M-1m.json")
