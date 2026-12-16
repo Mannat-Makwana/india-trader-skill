@@ -113,7 +113,10 @@ trigger as soon as the background task ends.
 3. To wait, run `entry.py watch SYM1,SYM2 --interval 1,5` in the background.
    It ends on the first trigger (exit 0) and prints a `resume:` line to keep
    watching the rest; with `--keep-going` it runs to `--until`. Exit 1: all
-   expired. Keep the computer awake while it watches.
+   expired. Keep the computer awake while it watches (on a Mac, start it
+   under `caffeinate -i`, and keep it plugged in): a sleeping computer
+   pauses the watch. At the cutoff it always checks the bars up to it, so a
+   breakout during a sleep is still found, marked "Found late".
 4. When it triggers, say the time and the price, and that nothing was
    placed. If the trigger is more than a bar old, say that: a late entry is
    a different trade, with a different stop distance.

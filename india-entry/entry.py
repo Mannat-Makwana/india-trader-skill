@@ -430,6 +430,8 @@ def cmd_watch(a, cfg):
             pairs.append({"text": s, "inst": inst, "iv": iv, "typ": typ, "dir": direction, "ors": ors, "note": note,
                           "sess": sess, "until": m.at(now.date(), a.until or rules["no_entries_after"]), "seen": None,
                           "done": False})
+            q = pairs[-1]
+            q["end"] = min(q["until"], m.at(now.date(), sess["close"]))
     if not pairs:
         print("Nothing left to watch.")
         return 1
@@ -451,10 +453,15 @@ def cmd_watch(a, cfg):
             if p["done"]:
                 continue
             inst = p["inst"]
-            if now >= p["until"] or now >= m.at(now.date(), p["sess"]["close"]):
-                print("%s %d-min: stopped at %s without a trigger." % (inst["symbol"], p["iv"], m.say(now)))
-                p["done"] = True
-                continue
+            # Past the cutoff (or woken late after the computer slept): one last
+            # check of the bars up to the cutoff, so a bar that closed at the
+            # cutoff, or a breakout during the sleep, is still seen.
+            final = now >= p["end"]
+            t = min(now, p["end"])
+            late = ""
+            if final and (now - p["end"]).total_seconds() > 2 * p["iv"] * 60:
+                late = m.say(now)
+            late_note = (" (checked late, at %s: the computer was asleep or offline)" % late) if late else ""
             ck = (inst["symbol"], p["iv"])
             if ck not in cache:
                 try:
@@ -464,10 +471,23 @@ def cmd_watch(a, cfg):
                     sys.stdout.flush()
                     cache[ck] = None
             if cache[ck] is None:
+                if final:
+                    print("%s %d-min: stopped at %s; the last bars could not be checked%s." % (
+                        inst["symbol"], p["iv"], m.say(p["end"]), late_note))
+                    p["done"] = True
                 continue
             bars, src = cache[ck]
-            r = evaluate(inst, bars, now, cfg, a.setup, a.level, p["iv"], a.or_minutes, a.min_volume_x, src, p["ors"], p["dir"])
+            r = evaluate(inst, bars, t, cfg, a.setup, a.level, p["iv"], a.or_minutes, a.min_volume_x, src, p["ors"], p["dir"])
             key = (r["status"], r.get("last_bar"))
+            if final and r["status"] != "triggered":
+                if r["status"] in ("expired", "closed") and t >= m.at(t.date(), r.get("no_entries_after") or "23:59"):
+                    print(render(r, inst))
+                    if late:
+                        print("  Checked late, at %s: the computer was asleep or offline." % late)
+                else:
+                    print("%s %d-min: stopped at %s without a trigger%s." % (inst["symbol"], p["iv"], m.say(p["end"]), late_note))
+                p["done"] = True
+                continue
             if key != p["seen"] and r["status"] != "triggered":
                 p["seen"] = key
                 if r["status"] == "waiting":
@@ -487,6 +507,9 @@ def cmd_watch(a, cfg):
                     r["or_note"] = p["note"]
                 write_entry(r, inst)
                 print(render(r, inst))
+                if late:
+                    print("  Found late, at %s: the computer was asleep or offline. The price has moved since;"
+                          " a late entry is a different trade." % late)
                 print("Saved to %s." % m.shown(m.path(r["saved_as"])))
                 sys.stdout.flush()
                 if not simulated:

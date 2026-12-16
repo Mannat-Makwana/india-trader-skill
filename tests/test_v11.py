@@ -228,6 +228,31 @@ class Watches(unittest.TestCase):
         self.assertIn("HDFCBANK", out)
         self.assertIn("RELIANCE", out)
 
+    def test_a_close_right_at_the_cutoff_still_counts(self):
+        # RELIANCE's 09:35 bar closes at 09:40 above the range: with the watch
+        # ending at 09:40 the last bar must still be checked.
+        code, out = helpers.run("entry", "watch", "RELIANCE", "--offline", REL,
+                                "--now", "2026-12-11 09:30", "--until", "09:40")
+        self.assertEqual(code, 0, out)
+        self.assertIn("TRIGGERED", out)
+        code, out = helpers.run("entry", "watch", "RELIANCE", "--offline", REL,
+                                "--now", "2026-12-11 09:30", "--until", "09:35")
+        self.assertEqual(code, 1, out)
+        self.assertIn("stopped at 09:35 IST without a trigger", out)
+
+    def test_woken_late_after_a_sleep(self):
+        # The computer slept through the cutoff: the breakout during the sleep
+        # is still found, and said to be late.
+        code, out = helpers.run("entry", "watch", "RELIANCE", "--offline", REL,
+                                "--now", "2026-12-11 10:30", "--until", "09:45")
+        self.assertEqual(code, 0, out)
+        self.assertIn("TRIGGERED", out)
+        self.assertIn("Found late, at 10:30 IST", out)
+        code, out = helpers.run("entry", "watch", "RELIANCE", "--offline", REL,
+                                "--now", "2026-12-11 10:30", "--until", "09:35")
+        self.assertEqual(code, 1, out)
+        self.assertIn("stopped at 09:35 IST without a trigger (checked late, at 10:30 IST", out)
+
     def test_times_in_eat(self):
         env_tz = os.environ.get("TRADER_INDIA_TZ")
         os.environ["TRADER_INDIA_TZ"] = "Africa/Nairobi"
@@ -259,3 +284,30 @@ class ClaudeAi(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AfterHours(unittest.TestCase):
+    """Outside market hours there are no bars today: the Options Desk falls
+    back to the last session's close and says so."""
+
+    def test_last_session_close(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("opt", os.path.join(helpers.ROOT, "india-options", "opt.py"))
+        opt = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(opt)
+        now = dt.datetime(2026, 12, 17, 1, 30, tzinfo=m.IST)
+        day = [(dt.datetime(2026, 12, 15, 0, 0, tzinfo=m.IST), 1, 2, 0.5, 1270.0, 100, 7),
+               (dt.datetime(2026, 12, 16, 0, 0, tzinfo=m.IST), 1, 2, 0.5, 1240.0, 200, 9)]
+        saved = (opt.bars_of, m.daily_bars)
+        opt.bars_of = lambda *x, **k: []
+        m.daily_bars = lambda *x, **k: day
+        try:
+            class A:
+                spot = None
+                offline = None
+                option_offline = None
+            px, how = opt.spot_of({"symbol": "RELIANCE"}, now, A)
+            self.assertEqual(px, 1240.0)
+            self.assertIn("Wed 16 Dec close", how)
+        finally:
+            opt.bars_of, m.daily_bars = saved

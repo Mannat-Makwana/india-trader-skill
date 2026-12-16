@@ -66,13 +66,34 @@ def bars_of(inst, now, offline, minutes=1):
     return m.intraday_bars(inst, minutes, None)[0]
 
 
+def last_session(inst, now):
+    """Outside market hours there are no bars today: the last daily bar
+    before today (its close, volume and open interest). -> bar or None"""
+    try:
+        days = m.daily_bars(inst, 10, now.date())
+    except m.TraderError:
+        return None
+    before = [b for b in days if b[0].date() < now.date()]
+    return before[-1] if before else None
+
+
 def spot_of(inst, now, a):
     if getattr(a, "spot", None):
         return float(a.spot), "your price"
-    b, step = last_bar(bars_of(inst, now, a.offline), now)
-    if not b:
-        raise m.TraderError("no completed bar for %s yet: give --spot" % inst["symbol"])
-    return b[4], "close of the %s %d-minute bar" % (m.say(b[0]), step)
+    try:
+        bars = bars_of(inst, now, a.offline)
+    except m.TraderError:
+        if a.offline:
+            raise
+        bars = []
+    b, step = last_bar(bars, now)
+    if b:
+        return b[4], "close of the %s %d-minute bar" % (m.say(b[0]), step)
+    if not a.offline:
+        d = last_session(inst, now)
+        if d:
+            return d[4], "the %s close; no trade yet today" % d[0].strftime("%a %d %b")
+    raise m.TraderError("no completed bar for %s yet: give --spot" % inst["symbol"])
 
 
 def premium_of(oi, now, a):
@@ -80,8 +101,16 @@ def premium_of(oi, now, a):
     try:
         bars = bars_of(oi, now, a.option_offline)
     except m.TraderError as e:
-        return {"error": str(e)}
+        if a.option_offline:
+            return {"error": str(e)}
+        bars = []
     b, step = last_bar(bars, now)
+    if not b and not a.option_offline:
+        d = last_session(oi, now)
+        if d:
+            return {"premium": d[4], "at": "the %s close" % d[0].strftime("%a %d %b"),
+                    "stale_minutes": 0, "volume_today": 0, "oi": d[6] if len(d) > 6 else None, "prev_day": True,
+                    "volume_last_session": d[5]}
     if not b:
         return {"error": "no trade yet"}
     today = [x for x in bars if x[0].date() == now.date() and x[0] <= b[0]]
@@ -235,8 +264,10 @@ def show_option(oi, S, src, now, cfg, a, note=None):
     print("  Charges    about %s for a round trip of one lot (₹20 + ₹20 brokerage, STT 0.15%% of the sell premium, "
           "exchange, stamp, SEBI, GST)" % m.inr(ch["total"]))
     if p.get("oi") is not None:
-        print("  Liquidity  %s lots open interest, %s shares traded today%s" % (
-            m.group_in(str(int(p["oi"] / lot))), m.group_in(str(int(p.get("volume_today") or 0))),
+        print("  Liquidity  %s lots open interest, %s shares traded %s%s" % (
+            m.group_in(str(int(p["oi"] / lot))),
+            m.group_in(str(int(p.get("volume_last_session") if p.get("prev_day") else p.get("volume_today") or 0))),
+            "in the last session" if p.get("prev_day") else "today",
             "  ** thin" if p["oi"] / lot < float((cfg.get("options") or {}).get("min_oi_lots", 50)) else ""))
     spots = [float(x) for x in (getattr(a, "at_spot", None) or "").split(",") if x.strip()]
     if spots and an.get("iv"):
